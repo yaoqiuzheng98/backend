@@ -18,6 +18,18 @@
 
     <div class="row g-3">
       <div class="col-12 col-lg-8">
+        {{if $item.Images}}
+        <div class="card mb-3">
+          <div class="card-header fw-semibold">通告图片</div>
+          <div class="card-body d-flex flex-wrap gap-2">
+            {{range $item.Images}}
+            <a href="{{.}}" target="_blank" rel="noopener">
+              <img src="{{.}}" alt="" style="width:140px;height:140px;object-fit:cover;border-radius:8px;border:1px solid #dee2e6;">
+            </a>
+            {{end}}
+          </div>
+        </div>
+        {{end}}
         <div class="card">
           <div class="card-header fw-semibold">通告内容</div>
           <div class="card-body content-pre">{{$item.Content}}</div>

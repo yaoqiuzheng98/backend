@@ -38,6 +38,7 @@ func New(cfg *config.Config, store *db.Store, authService *auth.Service, account
 	public.GET("/health", s.health)
 	public.POST("/auth/login", s.login)
 	public.GET("/avatars/:id", s.getAvatar)
+	public.GET("/announcement-images/:id", s.getAnnouncementImage)
 
 	api := router.Group(cfg.Server.BasePath)
 	api.Use(s.authMiddleware())

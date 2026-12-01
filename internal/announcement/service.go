@@ -3,6 +3,7 @@ package announcement
 import (
 	"context"
 	"log"
+	"net/http"
 	"strings"
 	"time"
 
@@ -17,12 +18,18 @@ type Extractor interface {
 }
 
 type Service struct {
-	store     Store
-	extractor Extractor
+	store      Store
+	extractor  Extractor
+	images     ImageStore
+	httpClient *http.Client
 }
 
 func NewService(store Store, extractor Extractor) *Service {
-	return &Service{store: store, extractor: extractor}
+	return &Service{
+		store:      store,
+		extractor:  extractor,
+		httpClient: &http.Client{Timeout: 15 * time.Second},
+	}
 }
 
 func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (PublicAnnouncement, error) {
@@ -134,23 +141,23 @@ func (s *Service) ExistingExternalIDs(ctx context.Context, owner, source string,
 }
 
 // UpsertCollected 写入或更新外部采集通告，保留用户自己的状态和报名记录。
-func (s *Service) UpsertCollected(ctx context.Context, owner string, input CollectedInput) (bool, error) {
+func (s *Service) UpsertCollected(ctx context.Context, owner string, input CollectedInput) (*Announcement, bool, error) {
 	source := strings.TrimSpace(input.Source)
 	if source == "" {
 		source = SourceCrab
 	}
 	externalID := strings.TrimSpace(input.ExternalID)
 	if externalID == "" {
-		return false, ErrExternalIDRequired
+		return nil, false, ErrExternalIDRequired
 	}
 
 	title := strings.TrimSpace(input.Title)
 	content := strings.TrimSpace(input.Content)
 	if content == "" && title == "" {
-		return false, ErrContentRequired
+		return nil, false, ErrContentRequired
 	}
 	if len([]rune(content)) > 20000 {
-		return false, ErrContentTooLong
+		return nil, false, ErrContentTooLong
 	}
 	if content == "" {
 		content = title
@@ -160,7 +167,7 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 	}
 	link := strings.TrimSpace(input.Link)
 	if len([]rune(link)) > 500 {
-		return false, ErrLinkTooLong
+		return nil, false, ErrLinkTooLong
 	}
 
 	summary := strings.TrimSpace(input.Summary)
@@ -205,7 +212,12 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return s.store.UpsertCollected(queryCtx, owner, item)
+	id, created, err := s.store.UpsertCollected(queryCtx, owner, item)
+	if err != nil {
+		return nil, false, err
+	}
+	item.ID = id
+	return item, created, nil
 }
 
 // AdminList 返回后台通告列表，不强制按 owner 过滤。

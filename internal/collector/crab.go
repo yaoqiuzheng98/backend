@@ -293,6 +293,9 @@ type crabMeta struct {
 type crabTask struct {
 	ID                string   `json:"id"`
 	Location          []int    `json:"location"`
+	Imgs              []string `json:"imgs"`
+	WorkShareImage    string   `json:"work_share_image"`
+	SnapshotURL       string   `json:"snapshot_url"`
 	Title             string   `json:"title"`
 	Brand             string   `json:"brand"`
 	Content           string   `json:"content"`
@@ -366,6 +369,7 @@ func (p *CrabProvider) mapTask(ctx context.Context, task crabTask, needsDetail b
 		Deadline:      crabDeadline(task),
 		Summary:       summary,
 		Tags:          crabTags(task),
+		ImageURLs:     crabImageURLs(task),
 		PublishedAt:   publishedAt,
 		NeedsDetail:   needsDetail,
 	}
@@ -438,6 +442,18 @@ type crabLocationsResponse struct {
 	Code int            `json:"code"`
 	Msg  string         `json:"msg"`
 	Data []crabLocation `json:"data"`
+}
+
+func crabImageURLs(task crabTask) []string {
+	urls := make([]string, 0, len(task.Imgs)+2)
+	urls = append(urls, task.Imgs...)
+	if strings.TrimSpace(task.WorkShareImage) != "" {
+		urls = append(urls, task.WorkShareImage)
+	}
+	if len(urls) == 0 && strings.TrimSpace(task.SnapshotURL) != "" {
+		urls = append(urls, task.SnapshotURL)
+	}
+	return dedupeStrings(urls)
 }
 
 func buildCrabContent(task crabTask) string {

@@ -24,6 +24,7 @@ type Task struct {
 	RequestIntervalMS int           `bson:"request_interval_ms" json:"request_interval_ms"`
 	PageSize          int           `bson:"page_size" json:"page_size"`
 	MaxPages          int           `bson:"max_pages" json:"max_pages"`
+	RefreshExisting   bool          `bson:"refresh_existing" json:"refresh_existing"`
 	Platform          int           `bson:"platform" json:"platform"`
 	Tag               string        `bson:"tag,omitempty" json:"tag"`
 	TaskTypes         []int         `bson:"task_types" json:"task_types"`
@@ -32,6 +33,7 @@ type Task struct {
 	LastStatus        string        `bson:"last_status,omitempty" json:"last_status,omitempty"`
 	LastMessage       string        `bson:"last_message,omitempty" json:"last_message,omitempty"`
 	LastCreated       int           `bson:"last_created,omitempty" json:"last_created"`
+	LastUpdated       int           `bson:"last_updated,omitempty" json:"last_updated"`
 	LastSkipped       int           `bson:"last_skipped,omitempty" json:"last_skipped"`
 	LastFailed        int           `bson:"last_failed,omitempty" json:"last_failed"`
 }
@@ -95,6 +97,7 @@ func (s *TaskStore) Save(ctx context.Context, task *Task) error {
 				"request_interval_ms": task.RequestIntervalMS,
 				"page_size":           task.PageSize,
 				"max_pages":           task.MaxPages,
+				"refresh_existing":    task.RefreshExisting,
 				"platform":            task.Platform,
 				"tag":                 task.Tag,
 				"task_types":          task.TaskTypes,
@@ -125,6 +128,7 @@ func (s *TaskStore) UpdateRun(ctx context.Context, provider string, result Resul
 			"last_status":  status,
 			"last_message": message,
 			"last_created": result.Created,
+			"last_updated": result.Updated,
 			"last_skipped": result.Skipped,
 			"last_failed":  result.Failed,
 			"updated_at":   now,

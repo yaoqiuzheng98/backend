@@ -129,10 +129,11 @@ func (s *Scheduler) run(task Task) {
 	}
 
 	result, err := s.collector.Collect(ctx, owner, Request{
-		Provider:  task.Provider,
-		MaxPages:  maxPages,
-		PageSize:  pageSize,
-		TaskTypes: task.TaskTypes,
+		Provider:        task.Provider,
+		MaxPages:        maxPages,
+		PageSize:        pageSize,
+		TaskTypes:       task.TaskTypes,
+		RefreshExisting: task.RefreshExisting,
 	})
 	message := ""
 	if err != nil {

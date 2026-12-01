@@ -69,6 +69,8 @@ type Announcement struct {
 	Summary          string                     `bson:"summary,omitempty" json:"summary,omitempty"`
 	Tags             []string                   `bson:"tags,omitempty" json:"tags,omitempty"`
 	Link             string                     `bson:"link,omitempty" json:"link,omitempty"`
+	Images           []string                   `bson:"images,omitempty" json:"images,omitempty"`
+	ImageIDs         []bson.ObjectID            `bson:"image_ids,omitempty" json:"-"`
 	Source           string                     `bson:"source" json:"source"`
 	Status           string                     `bson:"status" json:"status"`
 	Registrations    []AnnouncementRegistration `bson:"registrations,omitempty" json:"-"`
@@ -98,6 +100,7 @@ type PublicAnnouncement struct {
 	Summary          string                     `json:"summary,omitempty"`
 	Tags             []string                   `json:"tags,omitempty"`
 	Link             string                     `json:"link,omitempty"`
+	Images           []string                   `json:"images,omitempty"`
 	Source           string                     `json:"source"`
 	Status           string                     `json:"status"`
 	Registrations    []AnnouncementRegistration `json:"-"`
@@ -127,6 +130,7 @@ func (a *Announcement) Public() PublicAnnouncement {
 		Summary:          a.Summary,
 		Tags:             a.Tags,
 		Link:             a.Link,
+		Images:           a.Images,
 		Source:           a.Source,
 		Status:           normalizeStatus(a.Status),
 		Registrations:    a.Registrations,
@@ -166,6 +170,7 @@ type CollectedInput struct {
 	Summary       string
 	Tags          []string
 	Link          string
+	ImageURLs     []string
 	PublishedAt   *time.Time
 }
 

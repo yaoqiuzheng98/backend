@@ -194,6 +194,7 @@ func (h *Handler) saveCollector(c *gin.Context) {
 	task.RequestIntervalMS = parseInt(c.PostForm("request_interval_ms"), 200)
 	task.PageSize = parseInt(c.PostForm("page_size"), 20)
 	task.MaxPages = parseInt(c.PostForm("max_pages"), 1)
+	task.RefreshExisting = c.PostForm("refresh_existing") != ""
 	task.Platform = parseInt(c.PostForm("platform"), 1)
 	task.Tag = strings.TrimSpace(c.PostForm("tag"))
 	task.TaskTypes = parseIntList(c.PostForm("task_types"))

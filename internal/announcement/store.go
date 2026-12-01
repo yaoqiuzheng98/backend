@@ -15,7 +15,7 @@ import (
 
 type Store interface {
 	Insert(ctx context.Context, item *Announcement) error
-	UpsertCollected(ctx context.Context, owner string, item *Announcement) (bool, error)
+	UpsertCollected(ctx context.Context, owner string, item *Announcement) (bson.ObjectID, bool, error)
 	ExistingExternalIDs(ctx context.Context, owner, source string, ids []string) (map[string]bool, error)
 	Get(ctx context.Context, owner string, id bson.ObjectID) (*Announcement, error)
 	List(ctx context.Context, owner string, query ListQuery) ([]Announcement, int64, error)
@@ -24,6 +24,7 @@ type Store interface {
 	AddRegistration(ctx context.Context, owner string, announcementID, accountID bson.ObjectID, scheduledAt time.Time, address string) error
 	Remove(ctx context.Context, owner string, id bson.ObjectID) error
 	Complete(ctx context.Context, owner string, id bson.ObjectID) error
+	SetImages(ctx context.Context, owner string, id bson.ObjectID, paths []string, ids []bson.ObjectID) error
 	ListWithRegistrations(ctx context.Context, owner string) ([]Announcement, error)
 }
 
@@ -118,9 +119,9 @@ func (s *MongoStore) AdminList(ctx context.Context, query AdminListQuery) ([]Ann
 
 // UpsertCollected 以 owner + source + external_id 幂等写入采集通告。
 // 更新时只刷新来源数据，不覆盖 status、registrations 等用户侧状态。
-func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *Announcement) (bool, error) {
+func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *Announcement) (bson.ObjectID, bool, error) {
 	if item.ExternalID == "" {
-		return false, ErrExternalIDRequired
+		return bson.NilObjectID, false, ErrExternalIDRequired
 	}
 	now := item.UpdatedAt
 	if now.IsZero() {
@@ -165,9 +166,15 @@ func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *An
 	}
 	result, err := s.collection.UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
 	if err != nil {
-		return false, fmt.Errorf("upsert collected announcement: %w", err)
+		return bson.NilObjectID, false, fmt.Errorf("upsert collected announcement: %w", err)
 	}
-	return result.UpsertedCount > 0, nil
+	var row struct {
+		ID bson.ObjectID `bson:"_id"`
+	}
+	if err := s.collection.FindOne(ctx, filter, options.FindOne().SetProjection(bson.M{"_id": 1})).Decode(&row); err != nil {
+		return bson.NilObjectID, false, fmt.Errorf("find collected announcement id: %w", err)
+	}
+	return row.ID, result.UpsertedCount > 0, nil
 }
 
 // ExistingExternalIDs 批量返回已存在的外部通告 ID。
@@ -314,6 +321,20 @@ func (s *MongoStore) AddRegistration(ctx context.Context, owner string, announce
 		"$set": bson.M{"status": StatusRegistered, "updated_at": now},
 	}); err != nil {
 		return fmt.Errorf("update announcement status: %w", err)
+	}
+	return nil
+}
+
+// SetImages 只更新图片引用，保留通告状态和报名记录。
+func (s *MongoStore) SetImages(ctx context.Context, owner string, id bson.ObjectID, paths []string, ids []bson.ObjectID) error {
+	result, err := s.collection.UpdateOne(ctx, bson.M{"_id": id, "owner_openid": owner}, bson.M{
+		"$set": bson.M{"images": paths, "image_ids": ids, "updated_at": time.Now().UTC()},
+	})
+	if err != nil {
+		return fmt.Errorf("set announcement images: %w", err)
+	}
+	if result.MatchedCount == 0 {
+		return ErrNotFound
 	}
 	return nil
 }

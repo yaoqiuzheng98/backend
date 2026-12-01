@@ -18,12 +18,13 @@ const (
 )
 
 type Request struct {
-	Provider  string              `json:"provider"`
-	Cursor    string              `json:"cursor"`
-	MaxPages  int                 `json:"max_pages"`
-	PageSize  int                 `json:"page_size"`
-	TaskTypes []int               `json:"task_types"`
-	Filters   map[string][]string `json:"filters"`
+	Provider        string              `json:"provider"`
+	Cursor          string              `json:"cursor"`
+	MaxPages        int                 `json:"max_pages"`
+	PageSize        int                 `json:"page_size"`
+	TaskTypes       []int               `json:"task_types"`
+	Filters         map[string][]string `json:"filters"`
+	RefreshExisting bool                `json:"refresh_existing"`
 }
 
 type Result struct {
@@ -31,6 +32,7 @@ type Result struct {
 	Pages    int      `json:"pages"`
 	Fetched  int      `json:"fetched"`
 	Created  int      `json:"created"`
+	Updated  int      `json:"updated"`
 	Skipped  int      `json:"skipped"`
 	Failed   int      `json:"failed"`
 	Errors   []string `json:"errors,omitempty"`
@@ -142,7 +144,7 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 				result.addError("采集到一条没有外部 ID 的通告")
 				continue
 			}
-			if existing[externalID] {
+			if existing[externalID] && !req.RefreshExisting {
 				result.Skipped++
 				continue
 			}
@@ -162,7 +164,7 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 				draft = detail
 			}
 
-			created, upsertErr := s.announcements.UpsertCollected(ctx, owner, toCollectedInput(provider.Name(), draft))
+			item, created, upsertErr := s.announcements.UpsertCollected(ctx, owner, toCollectedInput(provider.Name(), draft))
 			if upsertErr != nil {
 				result.Failed++
 				result.addError(fmt.Sprintf("%s: %v", externalID, upsertErr))
@@ -170,8 +172,15 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 			}
 			if created {
 				result.Created++
+			} else if req.RefreshExisting {
+				result.Updated++
 			} else {
 				result.Skipped++
+			}
+			if created || req.RefreshExisting {
+				if imageErr := s.announcements.ReplaceCollectedImages(ctx, owner, item.ID, draft.ImageURLs); imageErr != nil {
+					result.addError(fmt.Sprintf("%s images: %v", externalID, imageErr))
+				}
 			}
 		}
 

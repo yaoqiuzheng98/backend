@@ -49,13 +49,13 @@ func (f *fakeStore) Insert(_ context.Context, item *Announcement) error {
 	return nil
 }
 
-func (f *fakeStore) UpsertCollected(_ context.Context, _ string, item *Announcement) (bool, error) {
+func (f *fakeStore) UpsertCollected(_ context.Context, _ string, item *Announcement) (bson.ObjectID, bool, error) {
 	if f.upsertErr != nil {
-		return false, f.upsertErr
+		return bson.NilObjectID, false, f.upsertErr
 	}
 	item.ID = bson.NewObjectID()
 	f.upserted = item
-	return f.upsertCreated, nil
+	return item.ID, f.upsertCreated, nil
 }
 
 func (f *fakeStore) ExistingExternalIDs(_ context.Context, _, _ string, _ []string) (map[string]bool, error) {
@@ -139,6 +139,15 @@ func (f *fakeStore) Remove(_ context.Context, _ string, id bson.ObjectID) error 
 
 func (f *fakeStore) ListWithRegistrations(_ context.Context, _ string) ([]Announcement, error) {
 	return f.list, nil
+}
+
+func (f *fakeStore) SetImages(_ context.Context, _ string, id bson.ObjectID, paths []string, ids []bson.ObjectID) error {
+	if f.item == nil || f.item.ID != id {
+		return ErrNotFound
+	}
+	f.item.Images = paths
+	f.item.ImageIDs = ids
+	return nil
 }
 
 func TestImportDerivesTitleAndSource(t *testing.T) {
@@ -465,7 +474,7 @@ func TestUpsertCollectedNormalizesInput(t *testing.T) {
 	service := NewService(store, nil)
 	published := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 
-	created, err := service.UpsertCollected(context.Background(), "owner-a", CollectedInput{
+	_, created, err := service.UpsertCollected(context.Background(), "owner-a", CollectedInput{
 		Source:      "crab",
 		ExternalID:  "task-1",
 		Content:     "这是正文",
@@ -496,7 +505,7 @@ func TestUpsertCollectedNormalizesInput(t *testing.T) {
 
 func TestUpsertCollectedRequiresExternalID(t *testing.T) {
 	service := NewService(&fakeStore{}, nil)
-	_, err := service.UpsertCollected(context.Background(), "owner-a", CollectedInput{Content: "正文"})
+	_, _, err := service.UpsertCollected(context.Background(), "owner-a", CollectedInput{Content: "正文"})
 	if !errors.Is(err, ErrExternalIDRequired) {
 		t.Fatalf("err = %v, want ErrExternalIDRequired", err)
 	}

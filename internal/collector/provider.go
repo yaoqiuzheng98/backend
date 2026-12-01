@@ -33,6 +33,7 @@ type Draft struct {
 	Summary       string
 	Tags          []string
 	Link          string
+	ImageURLs     []string
 	PublishedAt   *time.Time
 
 	// NeedsDetail 表示列表接口只返回摘要，服务层在首次入库前应调用 DetailProvider 补详情。

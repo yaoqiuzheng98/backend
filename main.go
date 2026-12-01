@@ -69,6 +69,7 @@ func main() {
 		extractor = deepseek.NewClient(cfg.DeepSeek)
 	}
 	announcementService := announcement.NewService(announcement.NewMongoStore(store.Database), extractor)
+	announcementService.SetImageStore(announcement.NewMongoImageStore(store.Database))
 	scheduleService := schedule.NewService(announcementService, accountService)
 
 	taskStore := collector.NewTaskStore(store.Database)
@@ -86,6 +87,7 @@ func main() {
 			RequestIntervalMS: cfg.Crab.RequestIntervalMS,
 			PageSize:          cfg.Crab.PageSize,
 			MaxPages:          cfg.Crab.MaxPages,
+			RefreshExisting:   cfg.Crab.RefreshExisting,
 			Platform:          cfg.Crab.Platform,
 			Tag:               cfg.Crab.Tag,
 			TaskTypes:         cfg.Crab.TaskTypes,

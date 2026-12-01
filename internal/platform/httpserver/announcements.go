@@ -29,6 +29,26 @@ type registerAnnouncementRequest struct {
 	Address     string    `json:"address"`
 }
 
+func (s *Server) getAnnouncementImage(c *gin.Context) {
+	id, err := bson.ObjectIDFromHex(c.Param("id"))
+	if err != nil {
+		fail(c, http.StatusNotFound, "图片不存在")
+		return
+	}
+	image, err := s.announcements.GetImage(c.Request.Context(), id)
+	if err != nil {
+		if errors.Is(err, announcement.ErrImageNotFound) {
+			fail(c, http.StatusNotFound, "图片不存在")
+			return
+		}
+		log.Printf("[xhs-pool] get announcement image %s: %v", id.Hex(), err)
+		fail(c, http.StatusInternalServerError, "加载图片失败")
+		return
+	}
+	c.Header("Cache-Control", "public, max-age=604800")
+	c.Data(http.StatusOK, image.ContentType, image.Data)
+}
+
 func (s *Server) listAnnouncements(c *gin.Context) {
 	status := strings.ToLower(strings.TrimSpace(c.Query("status")))
 	switch status {

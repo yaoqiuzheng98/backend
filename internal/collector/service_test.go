@@ -44,9 +44,10 @@ func (f *fakeAnnouncementStore) Insert(_ context.Context, _ *announcement.Announ
 	return nil
 }
 
-func (f *fakeAnnouncementStore) UpsertCollected(_ context.Context, _ string, item *announcement.Announcement) (bool, error) {
+func (f *fakeAnnouncementStore) UpsertCollected(_ context.Context, _ string, item *announcement.Announcement) (bson.ObjectID, bool, error) {
+	item.ID = bson.NewObjectID()
 	f.upserts = append(f.upserts, item)
-	return f.created, nil
+	return item.ID, f.created, nil
 }
 
 func (f *fakeAnnouncementStore) ExistingExternalIDs(_ context.Context, _, _ string, _ []string) (map[string]bool, error) {
@@ -86,6 +87,10 @@ func (f *fakeAnnouncementStore) Complete(_ context.Context, _ string, _ bson.Obj
 
 func (f *fakeAnnouncementStore) ListWithRegistrations(_ context.Context, _ string) ([]announcement.Announcement, error) {
 	return nil, nil
+}
+
+func (f *fakeAnnouncementStore) SetImages(_ context.Context, _ string, _ bson.ObjectID, _ []string, _ []bson.ObjectID) error {
+	return nil
 }
 
 func TestCollectorCreatesNewDraftWithDetail(t *testing.T) {
