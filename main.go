@@ -74,6 +74,8 @@ func main() {
 			Timeout:         time.Duration(cfg.Crab.TimeoutSeconds) * time.Second,
 			PageSize:        cfg.Crab.PageSize,
 			TaskTypes:       cfg.Crab.TaskTypes,
+			Platform:        cfg.Crab.Platform,
+			Tag:             cfg.Crab.Tag,
 			RequestInterval: time.Duration(cfg.Crab.RequestIntervalMS) * time.Millisecond,
 		}))
 	}

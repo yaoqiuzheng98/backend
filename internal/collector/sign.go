@@ -38,7 +38,7 @@ func buildSignedURL(baseURL, path string, pairs []queryPair, token string) strin
 func buildSignedURLAt(baseURL, path string, pairs []queryPair, token string, timestamp int64) string {
 	raw := make([]string, 0, len(pairs))
 	for _, pair := range pairs {
-		raw = append(raw, pair.Key+"="+pair.Value)
+		raw = append(raw, pair.Key+"="+jsEncodeURIComponent(pair.Value))
 	}
 	query := strings.Join(raw, "&")
 	suffix := ""

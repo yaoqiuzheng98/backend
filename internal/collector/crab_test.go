@@ -14,10 +14,14 @@ func TestCrabProviderFetchPage(t *testing.T) {
 	var gotToken string
 	var gotTaskTypes []string
 	var gotStartIndex string
+	var gotPlatform string
+	var gotTag string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotToken = r.Header.Get("token")
 		gotTaskTypes = r.URL.Query()["task_types"]
 		gotStartIndex = r.URL.Query().Get("start_index")
+		gotPlatform = r.URL.Query().Get("platform")
+		gotTag = r.URL.Query().Get("tag")
 		_, _ = fmt.Fprint(w, `{
 			"code": 0,
 			"data": [{
@@ -46,6 +50,8 @@ func TestCrabProviderFetchPage(t *testing.T) {
 		Timeout:   5 * time.Second,
 		PageSize:  20,
 		TaskTypes: []int{1, 2, 3},
+		Platform:  1,
+		Tag:       "探店",
 	})
 	page, err := provider.FetchPage(context.Background(), PageRequest{Limit: 20})
 	if err != nil {
@@ -59,6 +65,9 @@ func TestCrabProviderFetchPage(t *testing.T) {
 	}
 	if gotStartIndex != "1" {
 		t.Fatalf("start_index = %q", gotStartIndex)
+	}
+	if gotPlatform != "1" || gotTag != "探店" {
+		t.Fatalf("platform/tag = %q/%q", gotPlatform, gotTag)
 	}
 	if len(page.Items) != 1 {
 		t.Fatalf("items = %d", len(page.Items))

@@ -24,6 +24,8 @@ type CrabOptions struct {
 	Timeout         time.Duration
 	PageSize        int
 	TaskTypes       []int
+	Platform        int
+	Tag             string
 	RequestInterval time.Duration
 }
 
@@ -33,6 +35,8 @@ type CrabProvider struct {
 	client          *http.Client
 	pageSize        int
 	taskTypes       []int
+	platform        int
+	tag             string
 	requestInterval time.Duration
 }
 
@@ -58,6 +62,8 @@ func NewCrabProvider(opts CrabOptions) *CrabProvider {
 		client:          &http.Client{Timeout: timeout},
 		pageSize:        pageSize,
 		taskTypes:       taskTypes,
+		platform:        opts.Platform,
+		tag:             strings.TrimSpace(opts.Tag),
 		requestInterval: opts.RequestInterval,
 	}
 }
@@ -165,6 +171,12 @@ func (p *CrabProvider) filterPairs(filters map[string][]string) []queryPair {
 		for _, taskType := range p.taskTypes {
 			pairs = append(pairs, queryPair{Key: "task_types", Value: strconv.Itoa(taskType)})
 		}
+	}
+	if p.platform > 0 && len(filters["platform"]) == 0 {
+		pairs = append(pairs, queryPair{Key: "platform", Value: strconv.Itoa(p.platform)})
+	}
+	if p.tag != "" && len(filters["tag"]) == 0 {
+		pairs = append(pairs, queryPair{Key: "tag", Value: p.tag})
 	}
 	for _, key := range keys {
 		values := filters[key]

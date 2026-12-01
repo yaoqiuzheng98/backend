@@ -64,6 +64,8 @@ type CrabConfig struct {
 	TimeoutSeconds    int    `toml:"timeout_seconds"`
 	PageSize          int    `toml:"page_size"`
 	TaskTypes         []int  `toml:"task_types"`
+	Platform          int    `toml:"platform"`
+	Tag               string `toml:"tag"`
 	RequestIntervalMS int    `toml:"request_interval_ms"`
 }
 
