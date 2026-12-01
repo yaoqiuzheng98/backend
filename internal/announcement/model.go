@@ -12,18 +12,23 @@ const (
 	StatusRegistered   = "registered"
 	StatusCompleted    = "completed"
 	StatusRemoved      = "removed"
+
+	SourceText = "text"
+	SourceLink = "link"
+	SourceCrab = "crab"
 )
 
 var (
-	ErrContentRequired  = errors.New("announcement content is required")
-	ErrContentTooLong   = errors.New("announcement content is too long")
-	ErrLinkTooLong      = errors.New("announcement link is too long")
-	ErrNotFound         = errors.New("announcement not found")
-	ErrScheduleRequired = errors.New("registration schedule is required")
-	ErrAddressRequired  = errors.New("registration address is required")
-	ErrAddressTooLong   = errors.New("registration address is too long")
-	ErrCannotRemove     = errors.New("only unregistered announcements can be removed")
-	ErrCannotComplete   = errors.New("only registered announcements can be completed")
+	ErrContentRequired    = errors.New("announcement content is required")
+	ErrContentTooLong     = errors.New("announcement content is too long")
+	ErrLinkTooLong        = errors.New("announcement link is too long")
+	ErrExternalIDRequired = errors.New("announcement external id is required")
+	ErrNotFound           = errors.New("announcement not found")
+	ErrScheduleRequired   = errors.New("registration schedule is required")
+	ErrAddressRequired    = errors.New("registration address is required")
+	ErrAddressTooLong     = errors.New("registration address is too long")
+	ErrCannotRemove       = errors.New("only unregistered announcements can be removed")
+	ErrCannotComplete     = errors.New("only registered announcements can be completed")
 )
 
 type AnnouncementRegistration struct {
@@ -46,6 +51,7 @@ func normalizeStatus(status string) string {
 type Announcement struct {
 	ID               bson.ObjectID              `bson:"_id,omitempty" json:"id"`
 	OwnerOpenID      string                     `bson:"owner_openid,omitempty" json:"-"`
+	ExternalID       string                     `bson:"external_id,omitempty" json:"-"`
 	Title            string                     `bson:"title" json:"title"`
 	Content          string                     `bson:"content" json:"content"`
 	Brand            string                     `bson:"brand,omitempty" json:"brand,omitempty"`
@@ -133,6 +139,30 @@ type ImportInput struct {
 	Content string `json:"content"`
 	Brand   string `json:"brand"`
 	Link    string `json:"link"`
+}
+
+// CollectedInput 是外部采集器归一化后的通告数据。
+// 采集器只负责把不同供应商的数据转成这个结构，落库规则统一由 announcement service 处理。
+type CollectedInput struct {
+	Source        string
+	ExternalID    string
+	Title         string
+	Content       string
+	Brand         string
+	Product       string
+	Category      string
+	Audience      string
+	CityTier      string
+	FansMin       int
+	FansMax       int
+	ContentFormat string
+	Budget        string
+	Deadline      string
+	Contact       string
+	Summary       string
+	Tags          []string
+	Link          string
+	PublishedAt   *time.Time
 }
 
 type ListQuery struct {

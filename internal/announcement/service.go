@@ -85,9 +85,9 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 		link = truncateRunes(link, 500)
 	}
 
-	source := "text"
+	source := SourceText
 	if link != "" {
-		source = "link"
+		source = SourceLink
 	}
 
 	now := time.Now().UTC()
@@ -124,6 +124,87 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 		return PublicAnnouncement{}, err
 	}
 	return item.Public(), nil
+}
+
+// ExistingExternalIDs 批量查询当前用户已经采集过的外部通告 ID，用于分页去重。
+func (s *Service) ExistingExternalIDs(ctx context.Context, owner, source string, ids []string) (map[string]bool, error) {
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return s.store.ExistingExternalIDs(queryCtx, owner, source, ids)
+}
+
+// UpsertCollected 写入或更新外部采集通告，保留用户自己的状态和报名记录。
+func (s *Service) UpsertCollected(ctx context.Context, owner string, input CollectedInput) (bool, error) {
+	source := strings.TrimSpace(input.Source)
+	if source == "" {
+		source = SourceCrab
+	}
+	externalID := strings.TrimSpace(input.ExternalID)
+	if externalID == "" {
+		return false, ErrExternalIDRequired
+	}
+
+	title := strings.TrimSpace(input.Title)
+	content := strings.TrimSpace(input.Content)
+	if content == "" && title == "" {
+		return false, ErrContentRequired
+	}
+	if len([]rune(content)) > 20000 {
+		return false, ErrContentTooLong
+	}
+	if content == "" {
+		content = title
+	}
+	if title == "" {
+		title = deriveTitle(content)
+	}
+	link := strings.TrimSpace(input.Link)
+	if len([]rune(link)) > 500 {
+		return false, ErrLinkTooLong
+	}
+
+	summary := strings.TrimSpace(input.Summary)
+	if summary == "" {
+		summary = truncateRunes(content, 200)
+	}
+
+	now := time.Now().UTC()
+	createdAt := now
+	if input.PublishedAt != nil && !input.PublishedAt.IsZero() {
+		createdAt = input.PublishedAt.UTC()
+	}
+
+	item := &Announcement{
+		OwnerOpenID:      owner,
+		ExternalID:       externalID,
+		Title:            truncateRunes(title, 120),
+		Content:          content,
+		Brand:            truncateRunes(strings.TrimSpace(input.Brand), 80),
+		Product:          truncateRunes(strings.TrimSpace(input.Product), 100),
+		Category:         truncateRunes(strings.TrimSpace(input.Category), 30),
+		Audience:         truncateRunes(strings.TrimSpace(input.Audience), 30),
+		CityTier:         truncateRunes(strings.TrimSpace(input.CityTier), 30),
+		FansMin:          nonNegative(input.FansMin),
+		FansMax:          nonNegative(input.FansMax),
+		ContentFormat:    truncateRunes(strings.TrimSpace(input.ContentFormat), 30),
+		Budget:           truncateRunes(strings.TrimSpace(input.Budget), 200),
+		Deadline:         truncateRunes(strings.TrimSpace(input.Deadline), 200),
+		Contact:          truncateRunes(strings.TrimSpace(input.Contact), 200),
+		Summary:          truncateRunes(summary, 200),
+		Tags:             sanitizeTags(input.Tags),
+		Link:             link,
+		Source:           source,
+		Status:           StatusUnregistered,
+		ExtractionStatus: "ok",
+		LLMModel:         source,
+		ExtractedAt:      &now,
+		CreatedAt:        createdAt,
+		UpdatedAt:        now,
+	}
+
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return s.store.UpsertCollected(queryCtx, owner, item)
 }
 
 func (s *Service) Get(ctx context.Context, owner, id string) (PublicAnnouncement, error) {

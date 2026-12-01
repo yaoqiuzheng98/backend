@@ -15,6 +15,8 @@ import (
 
 type Store interface {
 	Insert(ctx context.Context, item *Announcement) error
+	UpsertCollected(ctx context.Context, owner string, item *Announcement) (bool, error)
+	ExistingExternalIDs(ctx context.Context, owner, source string, ids []string) (map[string]bool, error)
 	Get(ctx context.Context, owner string, id bson.ObjectID) (*Announcement, error)
 	List(ctx context.Context, owner string, query ListQuery) ([]Announcement, int64, error)
 	AddRegistration(ctx context.Context, owner string, announcementID, accountID bson.ObjectID, scheduledAt time.Time, address string) error
@@ -39,6 +41,92 @@ func (s *MongoStore) Insert(ctx context.Context, item *Announcement) error {
 		return fmt.Errorf("insert announcement: %w", err)
 	}
 	return nil
+}
+
+// UpsertCollected 以 owner + source + external_id 幂等写入采集通告。
+// 更新时只刷新来源数据，不覆盖 status、registrations 等用户侧状态。
+func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *Announcement) (bool, error) {
+	if item.ExternalID == "" {
+		return false, ErrExternalIDRequired
+	}
+	now := item.UpdatedAt
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	filter := bson.M{
+		"owner_openid": owner,
+		"source":       item.Source,
+		"external_id":  item.ExternalID,
+	}
+	update := bson.M{
+		"$set": bson.M{
+			"title":             item.Title,
+			"content":           item.Content,
+			"brand":             item.Brand,
+			"product":           item.Product,
+			"category":          item.Category,
+			"audience":          item.Audience,
+			"city_tier":         item.CityTier,
+			"fans_min":          item.FansMin,
+			"fans_max":          item.FansMax,
+			"content_format":    item.ContentFormat,
+			"budget":            item.Budget,
+			"deadline":          item.Deadline,
+			"contact":           item.Contact,
+			"summary":           item.Summary,
+			"tags":              item.Tags,
+			"link":              item.Link,
+			"extraction_status": item.ExtractionStatus,
+			"llm_model":         item.LLMModel,
+			"extracted_at":      item.ExtractedAt,
+			"updated_at":        now,
+		},
+		"$setOnInsert": bson.M{
+			"owner_openid": owner,
+			"source":       item.Source,
+			"external_id":  item.ExternalID,
+			"status":       StatusUnregistered,
+			"created_at":   item.CreatedAt,
+		},
+	}
+	result, err := s.collection.UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
+	if err != nil {
+		return false, fmt.Errorf("upsert collected announcement: %w", err)
+	}
+	return result.UpsertedCount > 0, nil
+}
+
+// ExistingExternalIDs 批量返回已存在的外部通告 ID。
+func (s *MongoStore) ExistingExternalIDs(ctx context.Context, owner, source string, ids []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	cursor, err := s.collection.Find(ctx, bson.M{
+		"owner_openid": owner,
+		"source":       source,
+		"external_id":  bson.M{"$in": ids},
+	}, options.Find().SetProjection(bson.M{"external_id": 1}))
+	if err != nil {
+		return nil, fmt.Errorf("find existing announcements: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	for cursor.Next(ctx) {
+		var row struct {
+			ExternalID string `bson:"external_id"`
+		}
+		if err := cursor.Decode(&row); err != nil {
+			return nil, fmt.Errorf("decode existing announcement: %w", err)
+		}
+		if row.ExternalID != "" {
+			out[row.ExternalID] = true
+		}
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, fmt.Errorf("iterate existing announcements: %w", err)
+	}
+	return out, nil
 }
 
 func (s *MongoStore) Get(ctx context.Context, owner string, id bson.ObjectID) (*Announcement, error) {

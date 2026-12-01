@@ -121,6 +121,20 @@ func EnsureIndexes(ctx context.Context, s *Store) error {
 			},
 		},
 		{
+			collection: "announcements",
+			index: mongo.IndexModel{
+				Keys: bson.D{
+					{Key: "owner_openid", Value: 1},
+					{Key: "source", Value: 1},
+					{Key: "external_id", Value: 1},
+				},
+				Options: options.Index().
+					SetName("uniq_announcement_external").
+					SetUnique(true).
+					SetPartialFilterExpression(bson.M{"external_id": bson.M{"$exists": true}}),
+			},
+		},
+		{
 			collection: "sessions",
 			index: mongo.IndexModel{
 				Keys:    bson.D{{Key: "expires_at", Value: 1}},

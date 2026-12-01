@@ -14,6 +14,7 @@ import (
 	"xhs-pool/internal/account"
 	"xhs-pool/internal/announcement"
 	"xhs-pool/internal/auth"
+	"xhs-pool/internal/collector"
 	"xhs-pool/internal/platform/config"
 	"xhs-pool/internal/platform/db"
 	"xhs-pool/internal/platform/deepseek"
@@ -65,7 +66,19 @@ func main() {
 	announcementService := announcement.NewService(announcement.NewMongoStore(store.Database), extractor)
 	scheduleService := schedule.NewService(announcementService, accountService)
 
-	handler := httpserver.New(cfg, store, authService, accountService, accountSync, announcementService, scheduleService)
+	collectorService := collector.NewService(announcementService)
+	if cfg.Crab.Enabled {
+		collectorService.Register(collector.NewCrabProvider(collector.CrabOptions{
+			BaseURL:         cfg.Crab.BaseURL,
+			Token:           cfg.Crab.Token,
+			Timeout:         time.Duration(cfg.Crab.TimeoutSeconds) * time.Second,
+			PageSize:        cfg.Crab.PageSize,
+			TaskTypes:       cfg.Crab.TaskTypes,
+			RequestInterval: time.Duration(cfg.Crab.RequestIntervalMS) * time.Millisecond,
+		}))
+	}
+
+	handler := httpserver.New(cfg, store, authService, accountService, accountSync, announcementService, scheduleService, collectorService)
 	httpServer := &http.Server{
 		Addr:              cfg.Server.Addr,
 		Handler:           handler,

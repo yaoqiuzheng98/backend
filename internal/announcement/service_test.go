@@ -27,12 +27,17 @@ func (f *fakeExtractor) ModelName() string {
 }
 
 type fakeStore struct {
-	inserted  *Announcement
-	item      *Announcement
-	list      []Announcement
-	insertErr error
-	getErr    error
-	listErr   error
+	inserted      *Announcement
+	upserted      *Announcement
+	upsertCreated bool
+	existing      map[string]bool
+	item          *Announcement
+	list          []Announcement
+	insertErr     error
+	upsertErr     error
+	existingErr   error
+	getErr        error
+	listErr       error
 }
 
 func (f *fakeStore) Insert(_ context.Context, item *Announcement) error {
@@ -42,6 +47,25 @@ func (f *fakeStore) Insert(_ context.Context, item *Announcement) error {
 	item.ID = bson.NewObjectID()
 	f.inserted = item
 	return nil
+}
+
+func (f *fakeStore) UpsertCollected(_ context.Context, _ string, item *Announcement) (bool, error) {
+	if f.upsertErr != nil {
+		return false, f.upsertErr
+	}
+	item.ID = bson.NewObjectID()
+	f.upserted = item
+	return f.upsertCreated, nil
+}
+
+func (f *fakeStore) ExistingExternalIDs(_ context.Context, _, _ string, _ []string) (map[string]bool, error) {
+	if f.existingErr != nil {
+		return nil, f.existingErr
+	}
+	if f.existing == nil {
+		return map[string]bool{}, nil
+	}
+	return f.existing, nil
 }
 
 func (f *fakeStore) Get(_ context.Context, _ string, id bson.ObjectID) (*Announcement, error) {
@@ -419,5 +443,47 @@ func TestListRegistrationSchedules(t *testing.T) {
 	}
 	if !item.ScheduledAt.Equal(scheduledAt) || item.Address != "上海市静安区" || item.Brand != "测试品牌" {
 		t.Fatalf("item schedule/address/brand = %+v", item)
+	}
+}
+
+func TestUpsertCollectedNormalizesInput(t *testing.T) {
+	store := &fakeStore{upsertCreated: true}
+	service := NewService(store, nil)
+	published := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+
+	created, err := service.UpsertCollected(context.Background(), "owner-a", CollectedInput{
+		Source:      "crab",
+		ExternalID:  "task-1",
+		Content:     "这是正文",
+		FansMin:     1000,
+		Tags:        []string{"母婴", "母婴", "教育"},
+		PublishedAt: &published,
+	})
+	if err != nil {
+		t.Fatalf("UpsertCollected: %v", err)
+	}
+	if !created || store.upserted == nil {
+		t.Fatal("announcement was not upserted")
+	}
+	item := store.upserted
+	if item.Title != "这是正文" || item.Source != "crab" || item.ExternalID != "task-1" {
+		t.Fatalf("item = %+v", item)
+	}
+	if item.Status != StatusUnregistered || item.ExtractionStatus != "ok" || item.LLMModel != "crab" {
+		t.Fatalf("item status/extraction = %+v", item)
+	}
+	if item.FansMin != 1000 || len(item.Tags) != 2 {
+		t.Fatalf("fans/tags = %d/%v", item.FansMin, item.Tags)
+	}
+	if !item.CreatedAt.Equal(published) {
+		t.Fatalf("created_at = %v, want %v", item.CreatedAt, published)
+	}
+}
+
+func TestUpsertCollectedRequiresExternalID(t *testing.T) {
+	service := NewService(&fakeStore{}, nil)
+	_, err := service.UpsertCollected(context.Background(), "owner-a", CollectedInput{Content: "正文"})
+	if !errors.Is(err, ErrExternalIDRequired) {
+		t.Fatalf("err = %v, want ErrExternalIDRequired", err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"xhs-pool/internal/account"
 	"xhs-pool/internal/announcement"
 	"xhs-pool/internal/auth"
+	"xhs-pool/internal/collector"
 	"xhs-pool/internal/platform/config"
 	"xhs-pool/internal/platform/db"
 	"xhs-pool/internal/schedule"
@@ -23,12 +24,13 @@ type Server struct {
 	accountSync   *account.SyncManager
 	announcements *announcement.Service
 	schedules     *schedule.Service
+	collector     *collector.Service
 }
 
-func New(cfg *config.Config, store *db.Store, authService *auth.Service, accounts *account.Service, accountSync *account.SyncManager, announcements *announcement.Service, schedules *schedule.Service) *gin.Engine {
+func New(cfg *config.Config, store *db.Store, authService *auth.Service, accounts *account.Service, accountSync *account.SyncManager, announcements *announcement.Service, schedules *schedule.Service, collectorService *collector.Service) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 
-	s := &Server{cfg: cfg, store: store, auth: authService, accounts: accounts, accountSync: accountSync, announcements: announcements, schedules: schedules}
+	s := &Server{cfg: cfg, store: store, auth: authService, accounts: accounts, accountSync: accountSync, announcements: announcements, schedules: schedules, collector: collectorService}
 	router := gin.New()
 	router.Use(gin.Logger(), gin.Recovery(), cors())
 
@@ -56,6 +58,7 @@ func New(cfg *config.Config, store *db.Store, authService *auth.Service, account
 	api.POST("/announcements/:id/remove", s.removeAnnouncement)
 	api.POST("/announcements/:id/complete", s.completeAnnouncement)
 	api.POST("/announcements/import", s.importAnnouncement)
+	api.POST("/announcements/collect", s.collectAnnouncements)
 	api.GET("/schedules", s.listSchedules)
 
 	router.NoRoute(func(c *gin.Context) {

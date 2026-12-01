@@ -35,3 +35,13 @@ appid = ""
 secret = ""
 # 本地 H5 联调可打开；生产必须 false
 allow_dev_login = false
+
+[crab]
+# 螃蟹通告采集源；token 是登录态，放 config.toml 或环境变量 CRAB_TOKEN，不要提交
+enabled = false
+base_url = "https://api.crabindex.com/v3"
+token = ""
+timeout_seconds = 15
+page_size = 20
+task_types = [1, 2, 3]
+request_interval_ms = 200

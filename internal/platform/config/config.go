@@ -15,6 +15,7 @@ type Config struct {
 	Redbook  RedbookConfig  `toml:"redbook"`
 	DeepSeek DeepSeekConfig `toml:"deepseek"`
 	Wechat   WechatConfig   `toml:"wechat"`
+	Crab     CrabConfig     `toml:"crab"`
 }
 
 type ServerConfig struct {
@@ -52,6 +53,18 @@ type WechatConfig struct {
 	AppID         string `toml:"appid"`
 	Secret        string `toml:"secret"`
 	AllowDevLogin bool   `toml:"allow_dev_login"`
+}
+
+// CrabConfig 是「螃蟹通告」采集源配置。
+// 后续新增供应商时，各自增加配置段和 collector.Provider 实现即可。
+type CrabConfig struct {
+	Enabled           bool   `toml:"enabled"`
+	BaseURL           string `toml:"base_url"`
+	Token             string `toml:"token"`
+	TimeoutSeconds    int    `toml:"timeout_seconds"`
+	PageSize          int    `toml:"page_size"`
+	TaskTypes         []int  `toml:"task_types"`
+	RequestIntervalMS int    `toml:"request_interval_ms"`
 }
 
 func Load(path string) (*Config, error) {
@@ -114,6 +127,24 @@ func (c *Config) applyDefaults() {
 	}
 	if c.DeepSeek.TimeoutSeconds <= 0 {
 		c.DeepSeek.TimeoutSeconds = 60
+	}
+	if c.Crab.Token == "" {
+		c.Crab.Token = os.Getenv("CRAB_TOKEN")
+	}
+	if c.Crab.BaseURL == "" {
+		c.Crab.BaseURL = "https://api.crabindex.com/v3"
+	}
+	if c.Crab.TimeoutSeconds <= 0 {
+		c.Crab.TimeoutSeconds = 15
+	}
+	if c.Crab.PageSize <= 0 {
+		c.Crab.PageSize = 20
+	}
+	if len(c.Crab.TaskTypes) == 0 {
+		c.Crab.TaskTypes = []int{1, 2, 3}
+	}
+	if c.Crab.RequestIntervalMS <= 0 {
+		c.Crab.RequestIntervalMS = 200
 	}
 }
 

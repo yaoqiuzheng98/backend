@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"xhs-pool/internal/account"
 	"xhs-pool/internal/announcement"
+	"xhs-pool/internal/collector"
 
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -221,4 +223,40 @@ func (s *Server) importAnnouncement(c *gin.Context) {
 		return
 	}
 	ok(c, item)
+}
+
+func (s *Server) collectAnnouncements(c *gin.Context) {
+	var req collector.Request
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		fail(c, http.StatusBadRequest, "请求参数格式错误")
+		return
+	}
+	if strings.TrimSpace(req.Provider) == "" {
+		req.Provider = collector.CrabProviderName
+	}
+	if s.collector == nil {
+		fail(c, http.StatusServiceUnavailable, "采集服务未配置")
+		return
+	}
+
+	result, err := s.collector.Collect(c.Request.Context(), currentOpenID(c), req)
+	if err != nil {
+		switch {
+		case errors.Is(err, collector.ErrProviderNotFound):
+			fail(c, http.StatusBadRequest, "不支持的采集来源")
+		case errors.Is(err, collector.ErrProviderDisabled):
+			fail(c, http.StatusServiceUnavailable, "采集源未配置 token")
+		case errors.Is(err, collector.ErrTokenInvalid):
+			fail(c, http.StatusBadGateway, "采集 token 已失效，请更新")
+		default:
+			log.Printf("[xhs-pool] collect announcements: %v", err)
+			if result.Fetched > 0 || result.Created > 0 {
+				failWithData(c, http.StatusBadGateway, "部分通告采集失败", result)
+			} else {
+				fail(c, http.StatusBadGateway, "采集通告失败，请稍后重试")
+			}
+		}
+		return
+	}
+	ok(c, result)
 }
