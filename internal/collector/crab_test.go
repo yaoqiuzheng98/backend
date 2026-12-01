@@ -35,11 +35,19 @@ func TestCrabProviderFetchPage(t *testing.T) {
 				"end_time": 1797326131,
 				"start_time": 1796116750,
 				"platform": 1,
-				"kol_domains": ["母婴", "教育"],
-				"tags": ["hot", "viewed"],
+				"kol_domains": ["探店", "教育"],
+				"tags": ["visit_shop", "hot", "viewed"],
+				"creative_type": 1
+			}, {
+				"id": "task-2",
+				"title": "非探店通告",
+				"brand": "测试品牌",
+				"platform": 1,
+				"kol_domains": ["母婴"],
+				"tags": ["hot"],
 				"creative_type": 1
 			}],
-			"meta": {"total": 1, "size": 20, "start_index": 1}
+			"meta": {"total": 2, "size": 20, "start_index": 1}
 		}`)
 	}))
 	defer server.Close()
@@ -79,7 +87,7 @@ func TestCrabProviderFetchPage(t *testing.T) {
 	if !item.NeedsDetail {
 		t.Fatal("list item should need detail")
 	}
-	if item.Category != "母婴/教育" || item.ContentFormat != "图文" {
+	if item.Category != "探店/教育" || item.ContentFormat != "图文" {
 		t.Fatalf("category/format = %q/%q", item.Category, item.ContentFormat)
 	}
 	if page.HasMore {

@@ -110,6 +110,12 @@ func (p *CrabProvider) FetchPage(ctx context.Context, req PageRequest) (Page, er
 		if !validCrabTask(task) {
 			continue
 		}
+		if p.platform > 0 && task.Platform != p.platform {
+			continue
+		}
+		if !p.matchesTag(task) {
+			continue
+		}
 		items = append(items, mapCrabTask(task, true))
 	}
 
@@ -188,6 +194,25 @@ func (p *CrabProvider) filterPairs(filters map[string][]string) []queryPair {
 		}
 	}
 	return pairs
+}
+
+// matchesTag 对「探店」做客户端兜底校验。
+// 列表接口在部分分页/缓存场景可能返回未按 tag 过滤的数据，不能完全信任上游筛选。
+func (p *CrabProvider) matchesTag(task crabTask) bool {
+	if p.tag == "" || p.tag != "探店" {
+		return true
+	}
+	for _, domain := range task.KolDomains {
+		if strings.Contains(domain, "探店") {
+			return true
+		}
+	}
+	for _, tag := range task.Tags {
+		if tag == "visit_shop" || strings.Contains(tag, "探店") {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *CrabProvider) getJSON(ctx context.Context, path string, pairs []queryPair, out any) error {
