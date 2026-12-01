@@ -82,6 +82,10 @@ func (s *MongoRegistrationStore) Upsert(ctx context.Context, item *Registration)
 		},
 	}
 	result, err := s.collection.UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
+	if mongo.IsDuplicateKeyError(err) {
+		// 并发重复报名由唯一索引兜底，冲突后按更新处理，保持幂等。
+		result, err = s.collection.UpdateOne(ctx, filter, update)
+	}
 	if err != nil {
 		return false, fmt.Errorf("upsert registration: %w", err)
 	}

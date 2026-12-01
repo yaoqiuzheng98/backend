@@ -95,6 +95,10 @@ func MigrateLegacyRegistrations(ctx context.Context, database *mongo.Database) e
 			if registeredAt.IsZero() {
 				registeredAt = now
 			}
+			scheduledAt := legacy.ScheduledAt
+			if scheduledAt.IsZero() {
+				scheduledAt = registeredAt
+			}
 
 			status := StatusRegistered
 			var completedAt any
@@ -112,7 +116,7 @@ func MigrateLegacyRegistrations(ctx context.Context, database *mongo.Database) e
 				"owner_openid":    owner,
 				"account_id":      legacy.AccountID,
 				"status":          status,
-				"scheduled_at":    legacy.ScheduledAt.UTC(),
+				"scheduled_at":    scheduledAt.UTC(),
 				"address":         legacy.Address,
 				"registered_at":   registeredAt,
 				"created_at":      registeredAt,
