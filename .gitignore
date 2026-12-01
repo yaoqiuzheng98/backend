@@ -1,0 +1,8 @@
+config.toml
+.env
+.env.local
+.env.*.local
+xhs-backend
+bin/
+*.log
+.DS_Store

@@ -1,0 +1,95 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"xhs-pool/internal/account"
+	"xhs-pool/internal/announcement"
+	"xhs-pool/internal/auth"
+	"xhs-pool/internal/platform/config"
+	"xhs-pool/internal/platform/db"
+	"xhs-pool/internal/platform/deepseek"
+	"xhs-pool/internal/platform/httpserver"
+	"xhs-pool/internal/platform/redbook"
+	"xhs-pool/internal/schedule"
+)
+
+func main() {
+	configPath := flag.String("config", "config.toml", "配置文件路径")
+	flag.Parse()
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+
+	connectCtx, cancelConnect := context.WithTimeout(
+		context.Background(),
+		time.Duration(cfg.Mongo.ConnectTimeoutSeconds)*time.Second,
+	)
+	defer cancelConnect()
+
+	store, err := db.Connect(connectCtx, cfg.Mongo)
+	if err != nil {
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = store.Close(closeCtx)
+	}()
+
+	if err := db.EnsureIndexes(connectCtx, store); err != nil {
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+
+	authService := auth.NewService(auth.NewMongoStore(store.Database), cfg)
+
+	xhsClient := redbook.NewClient(cfg.Redbook)
+	avatarStore := account.NewMongoAvatarStore(store.Database)
+	accountService := account.NewService(account.NewMongoStore(store.Database), xhsClient, avatarStore)
+	accountSync := account.NewSyncManager(accountService)
+
+	var extractor announcement.Extractor
+	if cfg.DeepSeek.APIKey != "" {
+		extractor = deepseek.NewClient(cfg.DeepSeek)
+	}
+	announcementService := announcement.NewService(announcement.NewMongoStore(store.Database), extractor)
+	scheduleService := schedule.NewService(announcementService, accountService)
+
+	handler := httpserver.New(cfg, store, authService, accountService, accountSync, announcementService, scheduleService)
+	httpServer := &http.Server{
+		Addr:              cfg.Server.Addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	go func() {
+		log.Printf("[xhs-pool] listening on %s (base path %s)", cfg.Server.Addr, cfg.Server.BasePath)
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("[xhs-pool] listen: %v", err)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	log.Println("[xhs-pool] shutting down...")
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelShutdown()
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		log.Printf("[xhs-pool] shutdown: %v", err)
+	}
+}

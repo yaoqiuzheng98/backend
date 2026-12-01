@@ -1,0 +1,147 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+)
+
+type Config struct {
+	Server   ServerConfig   `toml:"server"`
+	Mongo    MongoConfig    `toml:"mongo"`
+	Session  SessionConfig  `toml:"session"`
+	Redbook  RedbookConfig  `toml:"redbook"`
+	DeepSeek DeepSeekConfig `toml:"deepseek"`
+	Wechat   WechatConfig   `toml:"wechat"`
+}
+
+type ServerConfig struct {
+	Addr     string `toml:"addr"`
+	BasePath string `toml:"base_path"`
+}
+
+type MongoConfig struct {
+	URI                   string `toml:"uri"`
+	Database              string `toml:"database"`
+	ConnectTimeoutSeconds int    `toml:"connect_timeout_seconds"`
+}
+
+type SessionConfig struct {
+	TTLHours int `toml:"ttl_hours"`
+}
+
+type RedbookConfig struct {
+	BaseURL        string `toml:"base_url"`
+	AuthUser       string `toml:"auth_user"`
+	AuthPass       string `toml:"auth_pass"`
+	TimeoutSeconds int    `toml:"timeout_seconds"`
+}
+
+type DeepSeekConfig struct {
+	APIKey          string `toml:"api_key"`
+	BaseURL         string `toml:"base_url"`
+	Model           string `toml:"model"`
+	Thinking        string `toml:"thinking"`
+	ReasoningEffort string `toml:"reasoning_effort"`
+	TimeoutSeconds  int    `toml:"timeout_seconds"`
+}
+
+type WechatConfig struct {
+	AppID         string `toml:"appid"`
+	Secret        string `toml:"secret"`
+	AllowDevLogin bool   `toml:"allow_dev_login"`
+}
+
+func Load(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read config %s: %w", path, err)
+	}
+
+	var cfg Config
+	if err := toml.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("parse config %s: %w", path, err)
+	}
+
+	cfg.applyDefaults()
+	if err := cfg.validate(); err != nil {
+		return nil, fmt.Errorf("invalid config %s: %w", path, err)
+	}
+	return &cfg, nil
+}
+
+func (c *Config) applyDefaults() {
+	if c.Server.Addr == "" {
+		c.Server.Addr = ":8080"
+	}
+	if c.Server.BasePath == "" {
+		c.Server.BasePath = "/api"
+	}
+	if c.Mongo.URI == "" {
+		c.Mongo.URI = "mongodb://localhost:27017"
+	}
+	if c.Mongo.Database == "" {
+		c.Mongo.Database = "xhs_pool"
+	}
+	if c.Mongo.ConnectTimeoutSeconds <= 0 {
+		c.Mongo.ConnectTimeoutSeconds = 5
+	}
+	if c.Session.TTLHours <= 0 {
+		c.Session.TTLHours = 720
+	}
+	if c.Redbook.BaseURL == "" {
+		c.Redbook.BaseURL = "http://127.0.0.1:18080"
+	}
+	if c.Redbook.TimeoutSeconds <= 0 {
+		c.Redbook.TimeoutSeconds = 15
+	}
+	if c.DeepSeek.APIKey == "" {
+		c.DeepSeek.APIKey = os.Getenv("DEEPSEEK_API_KEY")
+	}
+	if c.DeepSeek.BaseURL == "" {
+		c.DeepSeek.BaseURL = "https://api.deepseek.com"
+	}
+	if c.DeepSeek.Model == "" {
+		c.DeepSeek.Model = "deepseek-flash"
+	}
+	if c.DeepSeek.Thinking == "" {
+		c.DeepSeek.Thinking = "disabled"
+	}
+	if c.DeepSeek.ReasoningEffort == "" {
+		c.DeepSeek.ReasoningEffort = "low"
+	}
+	if c.DeepSeek.TimeoutSeconds <= 0 {
+		c.DeepSeek.TimeoutSeconds = 60
+	}
+}
+
+func (c *Config) validate() error {
+	if strings.TrimSpace(c.Server.Addr) == "" {
+		return fmt.Errorf("server.addr is required")
+	}
+	if !strings.HasPrefix(c.Server.BasePath, "/") {
+		return fmt.Errorf("server.base_path must start with /")
+	}
+	if strings.TrimSpace(c.Mongo.URI) == "" {
+		return fmt.Errorf("mongo.uri is required")
+	}
+	if strings.TrimSpace(c.Mongo.Database) == "" {
+		return fmt.Errorf("mongo.database is required")
+	}
+	if strings.TrimSpace(c.Redbook.BaseURL) == "" {
+		return fmt.Errorf("redbook.base_url is required")
+	}
+	switch c.DeepSeek.Thinking {
+	case "enabled", "disabled":
+	default:
+		return fmt.Errorf("deepseek.thinking must be enabled or disabled")
+	}
+	switch c.DeepSeek.ReasoningEffort {
+	case "low", "high", "max":
+	default:
+		return fmt.Errorf("deepseek.reasoning_effort must be low, high or max")
+	}
+	return nil
+}
