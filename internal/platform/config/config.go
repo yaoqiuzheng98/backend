@@ -65,7 +65,6 @@ type CrabConfig struct {
 	TimeoutSeconds    int    `toml:"timeout_seconds"`
 	PageSize          int    `toml:"page_size"`
 	MaxPages          int    `toml:"max_pages"`
-	RefreshExisting   bool   `toml:"refresh_existing"`
 	TaskTypes         []int  `toml:"task_types"`
 	Platform          int    `toml:"platform"`
 	Tag               string `toml:"tag"`

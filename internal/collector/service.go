@@ -18,13 +18,12 @@ const (
 )
 
 type Request struct {
-	Provider        string              `json:"provider"`
-	Cursor          string              `json:"cursor"`
-	MaxPages        int                 `json:"max_pages"`
-	PageSize        int                 `json:"page_size"`
-	TaskTypes       []int               `json:"task_types"`
-	Filters         map[string][]string `json:"filters"`
-	RefreshExisting bool                `json:"refresh_existing"`
+	Provider  string              `json:"provider"`
+	Cursor    string              `json:"cursor"`
+	MaxPages  int                 `json:"max_pages"`
+	PageSize  int                 `json:"page_size"`
+	TaskTypes []int               `json:"task_types"`
+	Filters   map[string][]string `json:"filters"`
 }
 
 type Result struct {
@@ -126,26 +125,11 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 		result.Pages++
 		result.Fetched += len(pageData.Items)
 
-		ids := make([]string, 0, len(pageData.Items))
-		for _, draft := range pageData.Items {
-			if id := strings.TrimSpace(draft.ExternalID); id != "" {
-				ids = append(ids, id)
-			}
-		}
-		existing, err := s.announcements.ExistingExternalIDs(ctx, owner, provider.Name(), ids)
-		if err != nil {
-			return result, fmt.Errorf("check existing announcements: %w", err)
-		}
-
 		for _, draft := range pageData.Items {
 			externalID := strings.TrimSpace(draft.ExternalID)
 			if externalID == "" {
 				result.Failed++
 				result.addError("采集到一条没有外部 ID 的通告")
-				continue
-			}
-			if existing[externalID] && !req.RefreshExisting {
-				result.Skipped++
 				continue
 			}
 			if draft.NeedsDetail {
@@ -172,15 +156,11 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 			}
 			if created {
 				result.Created++
-			} else if req.RefreshExisting {
-				result.Updated++
 			} else {
-				result.Skipped++
+				result.Updated++
 			}
-			if created || req.RefreshExisting {
-				if imageErr := s.announcements.ReplaceCollectedImages(ctx, owner, item.ID, draft.ImageURLs); imageErr != nil {
-					result.addError(fmt.Sprintf("%s images: %v", externalID, imageErr))
-				}
+			if imageErr := s.announcements.ReplaceCollectedImages(ctx, owner, item.ID, draft.ImageURLs); imageErr != nil {
+				result.addError(fmt.Sprintf("%s images: %v", externalID, imageErr))
 			}
 		}
 

@@ -24,7 +24,6 @@ type Task struct {
 	RequestIntervalMS int           `bson:"request_interval_ms" json:"request_interval_ms"`
 	PageSize          int           `bson:"page_size" json:"page_size"`
 	MaxPages          int           `bson:"max_pages" json:"max_pages"`
-	RefreshExisting   bool          `bson:"refresh_existing" json:"refresh_existing"`
 	Platform          int           `bson:"platform" json:"platform"`
 	Tag               string        `bson:"tag,omitempty" json:"tag"`
 	TaskTypes         []int         `bson:"task_types" json:"task_types"`
@@ -97,7 +96,6 @@ func (s *TaskStore) Save(ctx context.Context, task *Task) error {
 				"request_interval_ms": task.RequestIntervalMS,
 				"page_size":           task.PageSize,
 				"max_pages":           task.MaxPages,
-				"refresh_existing":    task.RefreshExisting,
 				"platform":            task.Platform,
 				"tag":                 task.Tag,
 				"task_types":          task.TaskTypes,

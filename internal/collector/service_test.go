@@ -133,23 +133,24 @@ func TestCollectorCreatesNewDraftWithDetail(t *testing.T) {
 	}
 }
 
-func TestCollectorSkipsExistingDraft(t *testing.T) {
-	store := &fakeAnnouncementStore{existing: map[string]bool{"a": true}}
+func TestCollectorOverwritesExistingDraft(t *testing.T) {
+	store := &fakeAnnouncementStore{created: false}
 	service := NewService(announcement.NewService(store, nil))
 	service.Register(&fakeProvider{
-		name: "fake",
-		page: Page{Items: []Draft{{ExternalID: "a", Title: "已存在", NeedsDetail: true}}},
+		name:   "fake",
+		page:   Page{Items: []Draft{{ExternalID: "a", Title: "旧标题", NeedsDetail: true}}},
+		detail: Draft{ExternalID: "a", Title: "新标题", Content: "新正文"},
 	})
 
 	result, err := service.Collect(context.Background(), "owner-a", Request{Provider: "fake"})
 	if err != nil {
 		t.Fatalf("Collect: %v", err)
 	}
-	if result.Skipped != 1 || result.Created != 0 {
+	if result.Updated != 1 || result.Created != 0 || result.Skipped != 0 {
 		t.Fatalf("result = %+v", result)
 	}
-	if len(store.upserts) != 0 {
-		t.Fatalf("upserts = %d, want 0", len(store.upserts))
+	if len(store.upserts) != 1 || store.upserts[0].Title != "新标题" {
+		t.Fatalf("upserts = %+v", store.upserts)
 	}
 }
 

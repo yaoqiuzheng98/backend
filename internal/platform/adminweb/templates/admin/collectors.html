@@ -81,14 +81,10 @@
               <input class="form-control form-control-sm" name="task_types" value="{{joinInts .TaskTypes ","}}" placeholder="1,2,3">
               <div class="form-text">逗号分隔。</div>
             </div>
-            <div class="col-12 col-md-4 d-flex align-items-end gap-3">
+            <div class="col-12 col-md-4 d-flex align-items-end">
               <div class="form-check mb-2">
                 <input class="form-check-input" type="checkbox" name="enabled" value="1" id="enabled-{{.Provider}}" {{if .Enabled}}checked{{end}}>
                 <label class="form-check-label" for="enabled-{{.Provider}}">启用定时采集</label>
-              </div>
-              <div class="form-check mb-2">
-                <input class="form-check-input" type="checkbox" name="refresh_existing" value="1" id="refresh-{{.Provider}}" {{if .RefreshExisting}}checked{{end}}>
-                <label class="form-check-label" for="refresh-{{.Provider}}">刷新已存在通告</label>
               </div>
             </div>
           </div>

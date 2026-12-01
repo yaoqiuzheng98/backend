@@ -87,7 +87,6 @@ func main() {
 			RequestIntervalMS: cfg.Crab.RequestIntervalMS,
 			PageSize:          cfg.Crab.PageSize,
 			MaxPages:          cfg.Crab.MaxPages,
-			RefreshExisting:   cfg.Crab.RefreshExisting,
 			Platform:          cfg.Crab.Platform,
 			Tag:               cfg.Crab.Tag,
 			TaskTypes:         cfg.Crab.TaskTypes,
