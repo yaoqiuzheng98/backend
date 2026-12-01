@@ -66,7 +66,10 @@
         {{end}}
         <div class="card-body pb-2">
           <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-            <span class="badge text-bg-light border">{{sourceLabel .Source}}</span>
+            <span>
+              <span class="badge text-bg-light border">{{sourceLabel .Source}}</span>
+              <span class="badge text-bg-light border">{{if eq .Visibility "public"}}共享{{else}}私有{{end}}</span>
+            </span>
             <span class="badge {{statusClass .Status}}">{{statusLabel .Status}}</span>
           </div>
           <div class="announcement-card__title fw-semibold">{{.Title}}</div>
@@ -79,6 +82,7 @@
             {{if .Budget}}<span class="ms-3 text-muted">预算</span> <span class="text-truncate">{{.Budget}}</span>{{end}}
           </div>
           {{if .Deadline}}<div class="small text-muted mt-1">截止 {{.Deadline}}</div>{{end}}
+          <div class="small text-muted mt-1">报名 {{.RegistrationCount}} · 完成 {{.CompletedCount}}</div>
         </div>
         <div class="card-footer bg-white d-flex justify-content-between align-items-center">
           <span class="small text-muted">{{date .CreatedAt}}</span>

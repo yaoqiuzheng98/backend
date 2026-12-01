@@ -72,6 +72,10 @@ func (s *Service) List(ctx context.Context, owner string) (Result, error) {
 
 	items := make([]Item, 0, len(registrations))
 	for _, registration := range registrations {
+		status := registration.Status
+		if status == "" {
+			status = announcement.StatusRegistered
+		}
 		item := Item{
 			AnnouncementID:    registration.AnnouncementID,
 			AnnouncementTitle: registration.AnnouncementTitle,
@@ -80,7 +84,7 @@ func (s *Service) List(ctx context.Context, owner string) (Result, error) {
 			AccountName:       "账号已删除",
 			ScheduledAt:       registration.ScheduledAt,
 			Address:           registration.Address,
-			Status:            "registered",
+			Status:            status,
 		}
 		if profile, ok := byID[registration.AccountID]; ok {
 			item.AccountName = profile.Name

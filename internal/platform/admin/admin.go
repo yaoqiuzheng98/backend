@@ -3,12 +3,14 @@ package admin
 import (
 	"crypto/subtle"
 	"html/template"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"xhs-pool/internal/account"
 	"xhs-pool/internal/announcement"
 	"xhs-pool/internal/collector"
 	"xhs-pool/internal/platform/adminauth"
@@ -30,6 +32,7 @@ type Handler struct {
 	scheduler     *collector.Scheduler
 	collector     *collector.Service
 	announcements *announcement.Service
+	accounts      *account.Service
 	tpl           *template.Template
 }
 
@@ -40,6 +43,7 @@ func New(
 	scheduler *collector.Scheduler,
 	collectorService *collector.Service,
 	announcements *announcement.Service,
+	accounts *account.Service,
 	tpl *template.Template,
 ) *Handler {
 	return &Handler{
@@ -49,6 +53,7 @@ func New(
 		scheduler:     scheduler,
 		collector:     collectorService,
 		announcements: announcements,
+		accounts:      accounts,
 		tpl:           tpl,
 	}
 }
@@ -280,6 +285,24 @@ func (h *Handler) announcementsPage(c *gin.Context) {
 	})
 }
 
+type adminRegistrationRow struct {
+	ID           string
+	OwnerOpenID  string
+	AccountID    string
+	AccountName  string
+	AccountRedID string
+	Status       string
+	ScheduledAt  time.Time
+	Address      string
+	RegisteredAt time.Time
+	CompletedAt  *time.Time
+}
+
+type adminAccountInfo struct {
+	Name  string
+	RedID string
+}
+
 func (h *Handler) announcementDetailPage(c *gin.Context) {
 	item, err := h.announcements.AdminGet(c.Request.Context(), c.Param("id"))
 	if err != nil {
@@ -287,9 +310,64 @@ func (h *Handler) announcementDetailPage(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/admin/announcements")
 		return
 	}
+	registrations, err := h.announcements.AdminRegistrations(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		adminweb.SetFlash(c, "加载报名记录失败: "+err.Error())
+	}
+
+	byOwner := make(map[string][]string)
+	for _, registration := range registrations {
+		owner := registration.OwnerOpenID
+		if owner == "" {
+			owner = item.OwnerOpenID
+		}
+		byOwner[owner] = append(byOwner[owner], registration.AccountID.Hex())
+	}
+	accountByID := make(map[string]adminAccountInfo)
+	for owner, ids := range byOwner {
+		accounts, err := h.accounts.GetByIDs(c.Request.Context(), owner, ids)
+		if err != nil {
+			log.Printf("[xhs-pool] admin load registration accounts owner=%s: %v", owner, err)
+			continue
+		}
+		for _, account := range accounts {
+			accountByID[account.ID] = adminAccountInfo{Name: account.Name, RedID: account.RedID}
+		}
+	}
+
+	counts := announcement.RegistrationCounts{}
+	rows := make([]adminRegistrationRow, 0, len(registrations))
+	for _, registration := range registrations {
+		counts.Total++
+		switch registration.Status {
+		case announcement.StatusRegistered:
+			counts.Registered++
+		case announcement.StatusCompleted:
+			counts.Completed++
+		}
+		info := accountByID[registration.AccountID.Hex()]
+		rows = append(rows, adminRegistrationRow{
+			ID:           registration.ID.Hex(),
+			OwnerOpenID:  registration.OwnerOpenID,
+			AccountID:    registration.AccountID.Hex(),
+			AccountName:  info.Name,
+			AccountRedID: info.RedID,
+			Status:       registration.Status,
+			ScheduledAt:  registration.ScheduledAt,
+			Address:      registration.Address,
+			RegisteredAt: registration.RegisteredAt,
+			CompletedAt:  registration.CompletedAt,
+		})
+	}
+
 	h.render(c, "admin/announcement_detail", adminweb.Page{
 		Title: "通告详情",
-		Data:  gin.H{"Item": item},
+		Data: gin.H{
+			"Item":          item,
+			"Registrations": rows,
+			"Status":        counts.Status(item.RemovedAt),
+			"Counts":        counts,
+		},
 	})
 }
 

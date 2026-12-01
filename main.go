@@ -53,9 +53,19 @@ func main() {
 		_ = store.Close(closeCtx)
 	}()
 
-	if err := db.EnsureIndexes(connectCtx, store); err != nil {
+	migrateCtx, cancelMigrate := context.WithTimeout(context.Background(), 60*time.Second)
+	if err := announcement.MigrateLegacyRegistrations(migrateCtx, store.Database); err != nil {
+		cancelMigrate()
 		log.Fatalf("[xhs-pool] %v", err)
 	}
+	cancelMigrate()
+
+	indexCtx, cancelIndex := context.WithTimeout(context.Background(), 60*time.Second)
+	if err := db.EnsureIndexes(indexCtx, store); err != nil {
+		cancelIndex()
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+	cancelIndex()
 
 	authService := auth.NewService(auth.NewMongoStore(store.Database), cfg)
 
@@ -68,7 +78,11 @@ func main() {
 	if cfg.DeepSeek.APIKey != "" {
 		extractor = deepseek.NewClient(cfg.DeepSeek)
 	}
-	announcementService := announcement.NewService(announcement.NewMongoStore(store.Database), extractor)
+	announcementService := announcement.NewService(
+		announcement.NewMongoStore(store.Database),
+		extractor,
+		announcement.NewMongoRegistrationStore(store.Database),
+	)
 	announcementService.SetImageStore(announcement.NewMongoImageStore(store.Database))
 	scheduleService := schedule.NewService(announcementService, accountService)
 
@@ -123,7 +137,7 @@ func main() {
 		log.Fatalf("[xhs-pool] %v", err)
 	}
 	adminSessions := adminauth.New(cfg.Admin)
-	adminHandler := admin.New(cfg, adminSessions, taskStore, scheduler, collectorService, announcementService, adminTpl)
+	adminHandler := admin.New(cfg, adminSessions, taskStore, scheduler, collectorService, announcementService, accountService, adminTpl)
 
 	handler := httpserver.New(cfg, store, authService, accountService, accountSync, announcementService, scheduleService, collectorService)
 	handler.SetHTMLTemplate(adminTpl)

@@ -18,9 +18,10 @@ import (
 
 type matchedAccount struct {
 	account.PublicAccount
-	Registered  bool       `json:"registered"`
-	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
-	Address     string     `json:"address,omitempty"`
+	Registered         bool       `json:"registered"`
+	RegistrationStatus string     `json:"registration_status,omitempty"`
+	ScheduledAt        *time.Time `json:"scheduled_at,omitempty"`
+	Address            string     `json:"address,omitempty"`
 }
 
 type registerAnnouncementRequest struct {
@@ -100,8 +101,15 @@ func (s *Server) matchAnnouncement(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "加载通告失败")
 		return
 	}
-	if item.Status != announcement.StatusUnregistered {
-		fail(c, http.StatusConflict, "只有未报名的通告可以匹配账号")
+	if item.Status == announcement.StatusRemoved {
+		fail(c, http.StatusConflict, "通告已移除")
+		return
+	}
+
+	registrations, err := s.announcements.UserRegistrations(c.Request.Context(), currentOpenID(c), item.ID)
+	if err != nil {
+		log.Printf("[xhs-pool] list registrations for announcement %q: %v", item.ID, err)
+		fail(c, http.StatusInternalServerError, "加载报名记录失败")
 		return
 	}
 
@@ -118,8 +126,8 @@ func (s *Server) matchAnnouncement(c *gin.Context) {
 		return
 	}
 
-	registered := make(map[string]announcement.AnnouncementRegistration, len(item.Registrations))
-	for _, registration := range item.Registrations {
+	registered := make(map[string]announcement.Registration, len(registrations))
+	for _, registration := range registrations {
 		registered[registration.AccountID.Hex()] = registration
 	}
 
@@ -129,6 +137,7 @@ func (s *Server) matchAnnouncement(c *gin.Context) {
 		if registration, ok := registered[matched.ID]; ok {
 			scheduledAt := registration.ScheduledAt
 			row.Registered = true
+			row.RegistrationStatus = registration.Status
 			row.ScheduledAt = &scheduledAt
 			row.Address = registration.Address
 		}
@@ -148,6 +157,8 @@ func (s *Server) removeAnnouncement(c *gin.Context) {
 		switch {
 		case errors.Is(err, announcement.ErrNotFound):
 			fail(c, http.StatusNotFound, "通告不存在")
+		case errors.Is(err, announcement.ErrSharedCannotRemove):
+			fail(c, http.StatusConflict, "共享通告不能移除")
 		case errors.Is(err, announcement.ErrCannotRemove):
 			fail(c, http.StatusConflict, "只有未报名的通告可以移除")
 		default:
@@ -160,7 +171,7 @@ func (s *Server) removeAnnouncement(c *gin.Context) {
 }
 
 func (s *Server) completeAnnouncement(c *gin.Context) {
-	err := s.announcements.Complete(c.Request.Context(), currentOpenID(c), c.Param("id"))
+	completed, err := s.announcements.Complete(c.Request.Context(), currentOpenID(c), c.Param("id"))
 	if err != nil {
 		switch {
 		case errors.Is(err, announcement.ErrNotFound):
@@ -173,7 +184,11 @@ func (s *Server) completeAnnouncement(c *gin.Context) {
 		}
 		return
 	}
-	ok(c, gin.H{"id": c.Param("id"), "status": announcement.StatusCompleted})
+	ok(c, gin.H{
+		"id":        c.Param("id"),
+		"status":    announcement.StatusCompleted,
+		"completed": completed,
+	})
 }
 
 func (s *Server) registerAnnouncementAccount(c *gin.Context) {
@@ -211,6 +226,10 @@ func (s *Server) registerAnnouncementAccount(c *gin.Context) {
 			fail(c, http.StatusBadRequest, "请输入地址")
 		case errors.Is(err, announcement.ErrAddressTooLong):
 			fail(c, http.StatusBadRequest, "地址不能超过 200 字")
+		case errors.Is(err, announcement.ErrAnnouncementRemoved):
+			fail(c, http.StatusConflict, "通告已移除")
+		case errors.Is(err, announcement.ErrRegistrationCompleted):
+			fail(c, http.StatusConflict, "该账号已完成报名")
 		default:
 			log.Printf("[xhs-pool] register account %q for announcement %q: %v", accountID, c.Param("id"), err)
 			fail(c, http.StatusInternalServerError, "标记报名失败")

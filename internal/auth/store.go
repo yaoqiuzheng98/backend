@@ -16,6 +16,7 @@ type MongoStore struct {
 	sessions      *mongo.Collection
 	accounts      *mongo.Collection
 	announcements *mongo.Collection
+	registrations *mongo.Collection
 }
 
 func NewMongoStore(db *mongo.Database) *MongoStore {
@@ -24,6 +25,7 @@ func NewMongoStore(db *mongo.Database) *MongoStore {
 		sessions:      db.Collection("sessions"),
 		accounts:      db.Collection("accounts"),
 		announcements: db.Collection("announcements"),
+		registrations: db.Collection("registrations"),
 	}
 }
 
@@ -88,7 +90,7 @@ func (s *MongoStore) DeleteSession(ctx context.Context, token string) error {
 	return nil
 }
 
-// ClaimLegacyData 把升级前没有 owner_openid 的账号和通告归到首个登录用户。
+// ClaimLegacyData 把升级前没有 owner_openid 的账号、通告和报名归到首个登录用户。
 func (s *MongoStore) ClaimLegacyData(ctx context.Context, openID string) error {
 	legacy := bson.M{"owner_openid": bson.M{"$in": []interface{}{"", nil}}}
 	if _, err := s.accounts.UpdateMany(ctx, legacy, bson.M{"$set": bson.M{"owner_openid": openID}}); err != nil {
@@ -96,6 +98,11 @@ func (s *MongoStore) ClaimLegacyData(ctx context.Context, openID string) error {
 	}
 	if _, err := s.announcements.UpdateMany(ctx, legacy, bson.M{"$set": bson.M{"owner_openid": openID}}); err != nil {
 		return fmt.Errorf("claim legacy announcements: %w", err)
+	}
+	// 迁移时把无法确定归属的报名先记为 legacy，由首个登录用户认领。
+	legacyRegistrations := bson.M{"owner_openid": bson.M{"$in": []interface{}{"", nil, "legacy"}}}
+	if _, err := s.registrations.UpdateMany(ctx, legacyRegistrations, bson.M{"$set": bson.M{"owner_openid": openID}}); err != nil {
+		return fmt.Errorf("claim legacy registrations: %w", err)
 	}
 	return nil
 }

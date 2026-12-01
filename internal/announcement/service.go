@@ -2,6 +2,7 @@ package announcement
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -18,17 +19,19 @@ type Extractor interface {
 }
 
 type Service struct {
-	store      Store
-	extractor  Extractor
-	images     ImageStore
-	httpClient *http.Client
+	store         Store
+	registrations RegistrationStore
+	extractor     Extractor
+	images        ImageStore
+	httpClient    *http.Client
 }
 
-func NewService(store Store, extractor Extractor) *Service {
+func NewService(store Store, extractor Extractor, registrations RegistrationStore) *Service {
 	return &Service{
-		store:      store,
-		extractor:  extractor,
-		httpClient: &http.Client{Timeout: 15 * time.Second},
+		store:         store,
+		registrations: registrations,
+		extractor:     extractor,
+		httpClient:    &http.Client{Timeout: 15 * time.Second},
 	}
 }
 
@@ -117,7 +120,7 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 		Tags:             sanitizeTags(ex.Tags),
 		Link:             link,
 		Source:           source,
-		Status:           StatusUnregistered,
+		Visibility:       VisibilityPrivate,
 		ExtractionStatus: status,
 		LLMModel:         model,
 		ExtractedAt:      extractedAt,
@@ -133,14 +136,7 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 	return item.Public(), nil
 }
 
-// ExistingExternalIDs 批量查询当前用户已经采集过的外部通告 ID，用于分页去重。
-func (s *Service) ExistingExternalIDs(ctx context.Context, owner, source string, ids []string) (map[string]bool, error) {
-	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	return s.store.ExistingExternalIDs(queryCtx, owner, source, ids)
-}
-
-// UpsertCollected 写入或更新外部采集通告，保留用户自己的状态和报名记录。
+// UpsertCollected 写入或更新外部采集通告；报名记录在独立集合，不会被采集覆盖。
 func (s *Service) UpsertCollected(ctx context.Context, owner string, input CollectedInput) (*Announcement, bool, error) {
 	source := strings.TrimSpace(input.Source)
 	if source == "" {
@@ -202,7 +198,7 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 		Tags:             sanitizeTags(input.Tags),
 		Link:             link,
 		Source:           source,
-		Status:           StatusUnregistered,
+		Visibility:       VisibilityPublic,
 		ExtractionStatus: "ok",
 		LLMModel:         source,
 		ExtractedAt:      &now,
@@ -233,18 +229,18 @@ func (s *Service) AdminList(ctx context.Context, query AdminListQuery) (ListResu
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	items, total, err := s.store.AdminList(queryCtx, query)
+	rows, total, err := s.store.AdminList(queryCtx, query)
 	if err != nil {
 		return ListResult{}, err
 	}
-	public := make([]PublicAnnouncement, 0, len(items))
-	for i := range items {
-		public = append(public, items[i].Public())
+	public := make([]PublicAnnouncement, 0, len(rows))
+	for i := range rows {
+		public = append(public, rows[i].Public())
 	}
 	return ListResult{Items: public, Total: total, Page: query.Page, PageSize: query.PageSize}, nil
 }
 
-// AdminGet 返回后台通告详情，包含 owner 和报名记录。
+// AdminGet 返回后台通告详情，包含发布者。
 func (s *Service) AdminGet(ctx context.Context, id string) (*Announcement, error) {
 	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(id))
 	if err != nil {
@@ -253,6 +249,17 @@ func (s *Service) AdminGet(ctx context.Context, id string) (*Announcement, error
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return s.store.AdminGet(queryCtx, objectID)
+}
+
+// AdminRegistrations 返回一条通告下所有用户的报名记录。
+func (s *Service) AdminRegistrations(ctx context.Context, id string) ([]Registration, error) {
+	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(id))
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return s.registrations.ListByAnnouncementAll(queryCtx, objectID)
 }
 
 func (s *Service) Get(ctx context.Context, owner, id string) (PublicAnnouncement, error) {
@@ -268,7 +275,16 @@ func (s *Service) Get(ctx context.Context, owner, id string) (PublicAnnouncement
 	if err != nil {
 		return PublicAnnouncement{}, err
 	}
-	return item.Public(), nil
+	counts, err := s.registrations.Counts(queryCtx, objectID, owner)
+	if err != nil {
+		return PublicAnnouncement{}, err
+	}
+	public := item.Public()
+	public.RegistrationCount = counts.Total
+	public.RegisteredCount = counts.Registered
+	public.CompletedCount = counts.Completed
+	public.Status = counts.Status(item.RemovedAt)
+	return public, nil
 }
 
 func (s *Service) Register(ctx context.Context, owner, announcementID, accountID string, scheduledAt time.Time, address string) (RegistrationResult, error) {
@@ -295,41 +311,62 @@ func (s *Service) Register(ctx context.Context, owner, announcementID, accountID
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	if err := s.store.AddRegistration(queryCtx, owner, announcementOID, accountOID, scheduledAt, address); err != nil {
+	item, err := s.store.Get(queryCtx, owner, announcementOID)
+	if err != nil {
 		return RegistrationResult{}, err
 	}
+	if item.RemovedAt != nil {
+		return RegistrationResult{}, ErrAnnouncementRemoved
+	}
+
+	registration := &Registration{
+		AnnouncementID: announcementOID,
+		OwnerOpenID:    owner,
+		AccountID:      accountOID,
+		Status:         StatusRegistered,
+		ScheduledAt:    scheduledAt,
+		Address:        address,
+	}
+	existing, err := s.registrations.FindByAccount(queryCtx, announcementOID, accountOID)
+	if err != nil && !errors.Is(err, ErrRegistrationNotFound) {
+		return RegistrationResult{}, err
+	}
+	if existing != nil {
+		if existing.Status == StatusCompleted {
+			return RegistrationResult{}, ErrRegistrationCompleted
+		}
+		registration.RegisteredAt = existing.RegisteredAt
+		registration.CreatedAt = existing.CreatedAt
+	}
+	if _, err := s.registrations.Upsert(queryCtx, registration); err != nil {
+		return RegistrationResult{}, err
+	}
+
 	return RegistrationResult{
 		AnnouncementID: announcementOID.Hex(),
 		AccountID:      accountOID.Hex(),
 		ScheduledAt:    scheduledAt,
 		Address:        address,
+		Status:         StatusRegistered,
 		Registered:     true,
 	}, nil
+}
+
+// UserRegistrations 返回当前用户在一条通告下的报名记录，用于匹配页标记账号。
+func (s *Service) UserRegistrations(ctx context.Context, owner, announcementID string) ([]Registration, error) {
+	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(announcementID))
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return s.registrations.ListByAnnouncement(queryCtx, objectID, owner)
 }
 
 func (s *Service) ListRegistrationSchedules(ctx context.Context, owner string) ([]RegistrationSchedule, error) {
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-
-	items, err := s.store.ListWithRegistrations(queryCtx, owner)
-	if err != nil {
-		return nil, err
-	}
-
-	schedules := make([]RegistrationSchedule, 0)
-	for i := range items {
-		for _, registration := range items[i].Registrations {
-			schedules = append(schedules, RegistrationSchedule{
-				AnnouncementID:    items[i].ID.Hex(),
-				AnnouncementTitle: items[i].Title,
-				Brand:             items[i].Brand,
-				AccountID:         registration.AccountID.Hex(),
-				ScheduledAt:       registration.ScheduledAt,
-				Address:           registration.Address,
-			})
-		}
-	}
-	return schedules, nil
+	return s.registrations.ListSchedules(queryCtx, owner)
 }
 
 func (s *Service) Remove(ctx context.Context, owner, id string) error {
@@ -339,17 +376,51 @@ func (s *Service) Remove(ctx context.Context, owner, id string) error {
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return s.store.Remove(queryCtx, owner, objectID)
+
+	item, err := s.store.Get(queryCtx, owner, objectID)
+	if err != nil {
+		return err
+	}
+	if item.VisibilityOrDefault() == VisibilityPublic {
+		return ErrSharedCannotRemove
+	}
+	if item.RemovedAt != nil {
+		return ErrCannotRemove
+	}
+	total, err := s.registrations.CountAll(queryCtx, objectID)
+	if err != nil {
+		return err
+	}
+	if total > 0 {
+		return ErrCannotRemove
+	}
+	return s.store.SetRemovedAt(queryCtx, owner, objectID, time.Now().UTC())
 }
 
-func (s *Service) Complete(ctx context.Context, owner, id string) error {
+// Complete 完成当前用户在该通告下所有待完成的报名，返回完成条数。
+func (s *Service) Complete(ctx context.Context, owner, id string) (int64, error) {
 	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(id))
 	if err != nil {
-		return ErrNotFound
+		return 0, ErrNotFound
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return s.store.Complete(queryCtx, owner, objectID)
+
+	item, err := s.store.Get(queryCtx, owner, objectID)
+	if err != nil {
+		return 0, err
+	}
+	if item.RemovedAt != nil {
+		return 0, ErrCannotComplete
+	}
+	completed, err := s.registrations.Complete(queryCtx, owner, objectID)
+	if err != nil {
+		return 0, err
+	}
+	if completed == 0 {
+		return 0, ErrCannotComplete
+	}
+	return completed, nil
 }
 
 func (s *Service) List(ctx context.Context, owner string, query ListQuery) (ListResult, error) {
@@ -366,14 +437,14 @@ func (s *Service) List(ctx context.Context, owner string, query ListQuery) (List
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	items, total, err := s.store.List(queryCtx, owner, query)
+	rows, total, err := s.store.List(queryCtx, owner, query)
 	if err != nil {
 		return ListResult{}, err
 	}
 
-	public := make([]PublicAnnouncement, 0, len(items))
-	for i := range items {
-		public = append(public, items[i].Public())
+	public := make([]PublicAnnouncement, 0, len(rows))
+	for i := range rows {
+		public = append(public, rows[i].Public())
 	}
 	return ListResult{
 		Items:    public,

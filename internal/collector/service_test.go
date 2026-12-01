@@ -35,9 +35,8 @@ func (p *fakeProvider) FetchDetail(_ context.Context, _ string) (Draft, error) {
 }
 
 type fakeAnnouncementStore struct {
-	existing map[string]bool
-	created  bool
-	upserts  []*announcement.Announcement
+	created bool
+	upserts []*announcement.Announcement
 }
 
 func (f *fakeAnnouncementStore) Insert(_ context.Context, _ *announcement.Announcement) error {
@@ -50,18 +49,11 @@ func (f *fakeAnnouncementStore) UpsertCollected(_ context.Context, _ string, ite
 	return item.ID, f.created, nil
 }
 
-func (f *fakeAnnouncementStore) ExistingExternalIDs(_ context.Context, _, _ string, _ []string) (map[string]bool, error) {
-	if f.existing == nil {
-		return map[string]bool{}, nil
-	}
-	return f.existing, nil
-}
-
 func (f *fakeAnnouncementStore) Get(_ context.Context, _ string, _ bson.ObjectID) (*announcement.Announcement, error) {
 	return nil, announcement.ErrNotFound
 }
 
-func (f *fakeAnnouncementStore) List(_ context.Context, _ string, _ announcement.ListQuery) ([]announcement.Announcement, int64, error) {
+func (f *fakeAnnouncementStore) List(_ context.Context, _ string, _ announcement.ListQuery) ([]announcement.ListRow, int64, error) {
 	return nil, 0, nil
 }
 
@@ -69,24 +61,12 @@ func (f *fakeAnnouncementStore) AdminGet(_ context.Context, _ bson.ObjectID) (*a
 	return nil, announcement.ErrNotFound
 }
 
-func (f *fakeAnnouncementStore) AdminList(_ context.Context, _ announcement.AdminListQuery) ([]announcement.Announcement, int64, error) {
+func (f *fakeAnnouncementStore) AdminList(_ context.Context, _ announcement.AdminListQuery) ([]announcement.ListRow, int64, error) {
 	return nil, 0, nil
 }
 
-func (f *fakeAnnouncementStore) AddRegistration(_ context.Context, _ string, _, _ bson.ObjectID, _ time.Time, _ string) error {
+func (f *fakeAnnouncementStore) SetRemovedAt(_ context.Context, _ string, _ bson.ObjectID, _ time.Time) error {
 	return nil
-}
-
-func (f *fakeAnnouncementStore) Remove(_ context.Context, _ string, _ bson.ObjectID) error {
-	return nil
-}
-
-func (f *fakeAnnouncementStore) Complete(_ context.Context, _ string, _ bson.ObjectID) error {
-	return nil
-}
-
-func (f *fakeAnnouncementStore) ListWithRegistrations(_ context.Context, _ string) ([]announcement.Announcement, error) {
-	return nil, nil
 }
 
 func (f *fakeAnnouncementStore) SetImages(_ context.Context, _ string, _ bson.ObjectID, _ []string, _ []bson.ObjectID) error {
@@ -95,7 +75,7 @@ func (f *fakeAnnouncementStore) SetImages(_ context.Context, _ string, _ bson.Ob
 
 func TestCollectorCreatesNewDraftWithDetail(t *testing.T) {
 	store := &fakeAnnouncementStore{created: true}
-	service := NewService(announcement.NewService(store, nil))
+	service := NewService(announcement.NewService(store, nil, nil))
 	service.Register(&fakeProvider{
 		name: "fake",
 		page: Page{
@@ -135,7 +115,7 @@ func TestCollectorCreatesNewDraftWithDetail(t *testing.T) {
 
 func TestCollectorOverwritesExistingDraft(t *testing.T) {
 	store := &fakeAnnouncementStore{created: false}
-	service := NewService(announcement.NewService(store, nil))
+	service := NewService(announcement.NewService(store, nil, nil))
 	service.Register(&fakeProvider{
 		name:   "fake",
 		page:   Page{Items: []Draft{{ExternalID: "a", Title: "旧标题", NeedsDetail: true}}},
@@ -156,7 +136,7 @@ func TestCollectorOverwritesExistingDraft(t *testing.T) {
 
 func TestCollectorCountsDetailFailure(t *testing.T) {
 	store := &fakeAnnouncementStore{created: true}
-	service := NewService(announcement.NewService(store, nil))
+	service := NewService(announcement.NewService(store, nil, nil))
 	service.Register(&fakeProvider{
 		name:      "fake",
 		page:      Page{Items: []Draft{{ExternalID: "a", Title: "失败", NeedsDetail: true}}},
@@ -177,7 +157,7 @@ func TestCollectorCountsDetailFailure(t *testing.T) {
 
 func TestCollectorPagination(t *testing.T) {
 	store := &fakeAnnouncementStore{created: true}
-	service := NewService(announcement.NewService(store, nil))
+	service := NewService(announcement.NewService(store, nil, nil))
 	service.Register(&fakeProvider{
 		name: "fake",
 		page: Page{

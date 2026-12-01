@@ -16,16 +16,12 @@ import (
 type Store interface {
 	Insert(ctx context.Context, item *Announcement) error
 	UpsertCollected(ctx context.Context, owner string, item *Announcement) (bson.ObjectID, bool, error)
-	ExistingExternalIDs(ctx context.Context, owner, source string, ids []string) (map[string]bool, error)
 	Get(ctx context.Context, owner string, id bson.ObjectID) (*Announcement, error)
-	List(ctx context.Context, owner string, query ListQuery) ([]Announcement, int64, error)
+	List(ctx context.Context, owner string, query ListQuery) ([]ListRow, int64, error)
 	AdminGet(ctx context.Context, id bson.ObjectID) (*Announcement, error)
-	AdminList(ctx context.Context, query AdminListQuery) ([]Announcement, int64, error)
-	AddRegistration(ctx context.Context, owner string, announcementID, accountID bson.ObjectID, scheduledAt time.Time, address string) error
-	Remove(ctx context.Context, owner string, id bson.ObjectID) error
-	Complete(ctx context.Context, owner string, id bson.ObjectID) error
+	AdminList(ctx context.Context, query AdminListQuery) ([]ListRow, int64, error)
 	SetImages(ctx context.Context, owner string, id bson.ObjectID, paths []string, ids []bson.ObjectID) error
-	ListWithRegistrations(ctx context.Context, owner string) ([]Announcement, error)
+	SetRemovedAt(ctx context.Context, owner string, id bson.ObjectID, at time.Time) error
 }
 
 type MongoStore struct {
@@ -46,6 +42,35 @@ func (s *MongoStore) Insert(ctx context.Context, item *Announcement) error {
 	return nil
 }
 
+// visibleBranches 返回当前用户可见的通告条件：
+// 共享通告所有人可见，私有通告仅发布者可见。
+func visibleBranches(owner string) []bson.M {
+	return []bson.M{
+		{"visibility": VisibilityPublic},
+		{"visibility": bson.M{"$exists": false}, "source": SourceCrab},
+		{"owner_openid": owner, "$or": []bson.M{
+			{"visibility": VisibilityPrivate},
+			{"visibility": bson.M{"$exists": false}},
+		}},
+	}
+}
+
+func (s *MongoStore) Get(ctx context.Context, owner string, id bson.ObjectID) (*Announcement, error) {
+	filter := bson.M{"_id": id}
+	if owner != "" {
+		filter["$or"] = visibleBranches(owner)
+	}
+	var item Announcement
+	err := s.collection.FindOne(ctx, filter).Decode(&item)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get announcement: %w", err)
+	}
+	return &item, nil
+}
+
 // AdminGet 后台按 ID 读取通告，不限制 owner。
 func (s *MongoStore) AdminGet(ctx context.Context, id bson.ObjectID) (*Announcement, error) {
 	var item Announcement
@@ -59,8 +84,31 @@ func (s *MongoStore) AdminGet(ctx context.Context, id bson.ObjectID) (*Announcem
 	return &item, nil
 }
 
+func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([]ListRow, int64, error) {
+	if query.Page < 1 {
+		query.Page = 1
+	}
+	if query.PageSize < 1 {
+		query.PageSize = 20
+	}
+
+	filter := bson.M{"$or": visibleBranches(owner)}
+	if query.Status != StatusRemoved {
+		filter["removed_at"] = nil
+	}
+	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
+		pattern := bson.M{"$regex": regexp.QuoteMeta(keyword), "$options": "i"}
+		filter["$and"] = []bson.M{{"$or": []bson.M{
+			{"title": pattern},
+			{"content": pattern},
+			{"brand": pattern},
+		}}}
+	}
+	return s.aggregate(ctx, owner, filter, query.Status, query.Page, query.PageSize)
+}
+
 // AdminList 后台全量列表，支持供应商/标题/地区/赛道/状态/归属用户筛选。
-func (s *MongoStore) AdminList(ctx context.Context, query AdminListQuery) ([]Announcement, int64, error) {
+func (s *MongoStore) AdminList(ctx context.Context, query AdminListQuery) ([]ListRow, int64, error) {
 	if query.Page < 1 {
 		query.Page = 1
 	}
@@ -79,7 +127,11 @@ func (s *MongoStore) AdminList(ctx context.Context, query AdminListQuery) ([]Ann
 	}
 	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
 		pattern := bson.M{"$regex": regexp.QuoteMeta(keyword), "$options": "i"}
-		filter["$or"] = []bson.M{{"title": pattern}, {"content": pattern}, {"brand": pattern}}
+		filter["$and"] = []bson.M{{"$or": []bson.M{
+			{"title": pattern},
+			{"content": pattern},
+			{"brand": pattern},
+		}}}
 	}
 	if city := strings.TrimSpace(query.City); city != "" {
 		filter["city"] = bson.M{"$regex": regexp.QuoteMeta(city), "$options": "i"}
@@ -87,38 +139,114 @@ func (s *MongoStore) AdminList(ctx context.Context, query AdminListQuery) ([]Ann
 	if category := strings.TrimSpace(query.Category); category != "" {
 		filter["category"] = bson.M{"$regex": regexp.QuoteMeta(category), "$options": "i"}
 	}
-	switch query.Status {
-	case StatusUnregistered:
-		filter["status"] = bson.M{"$in": []interface{}{StatusUnregistered, "active", "", nil}}
-	case StatusRegistered, StatusCompleted, StatusRemoved:
-		filter["status"] = query.Status
+	if query.Status != StatusRemoved {
+		filter["removed_at"] = nil
 	}
-
-	total, err := s.collection.CountDocuments(ctx, filter)
-	if err != nil {
-		return nil, 0, fmt.Errorf("admin count announcements: %w", err)
-	}
-	if total == 0 {
-		return []Announcement{}, 0, nil
-	}
-	opts := options.Find().
-		SetSort(bson.D{{Key: "created_at", Value: -1}}).
-		SetSkip(int64((query.Page - 1) * query.PageSize)).
-		SetLimit(int64(query.PageSize))
-	cursor, err := s.collection.Find(ctx, filter, opts)
-	if err != nil {
-		return nil, 0, fmt.Errorf("admin find announcements: %w", err)
-	}
-	defer cursor.Close(ctx)
-	items := make([]Announcement, 0, query.PageSize)
-	if err := cursor.All(ctx, &items); err != nil {
-		return nil, 0, fmt.Errorf("admin decode announcements: %w", err)
-	}
-	return items, total, nil
+	return s.aggregate(ctx, "", filter, query.Status, query.Page, query.PageSize)
 }
 
-// UpsertCollected 以 owner + source + external_id 幂等写入采集通告。
-// 更新时只刷新来源数据，不覆盖 status、registrations 等用户侧状态。
+// aggregate 把通告和报名汇总一起查出来。
+// owner 非空时只统计该用户的报名，后台传空字符串统计全部用户。
+func (s *MongoStore) aggregate(ctx context.Context, owner string, filter bson.M, status string, page, pageSize int) ([]ListRow, int64, error) {
+	userRegistrations := any("$_registrations")
+	if owner != "" {
+		userRegistrations = bson.M{"$filter": bson.M{
+			"input": "$_registrations",
+			"cond":  bson.M{"$eq": bson.A{"$$this.owner_openid", owner}},
+		}}
+	}
+
+	pipeline := mongo.Pipeline{
+		{{Key: "$match", Value: filter}},
+		{{Key: "$lookup", Value: bson.M{
+			"from":         "registrations",
+			"localField":   "_id",
+			"foreignField": "announcement_id",
+			"as":           "_registrations",
+		}}},
+		{{Key: "$addFields", Value: bson.M{
+			"_user_registrations": userRegistrations,
+		}}},
+		{{Key: "$addFields", Value: bson.M{
+			"registration_count": bson.M{"$size": "$_user_registrations"},
+			"registered_count": bson.M{"$size": bson.M{"$filter": bson.M{
+				"input": "$_user_registrations",
+				"cond":  bson.M{"$eq": bson.A{"$$this.status", StatusRegistered}},
+			}}},
+			"completed_count": bson.M{"$size": bson.M{"$filter": bson.M{
+				"input": "$_user_registrations",
+				"cond":  bson.M{"$eq": bson.A{"$$this.status", StatusCompleted}},
+			}}},
+		}}},
+	}
+	if condition := listStatusFilter(status); condition != nil {
+		pipeline = append(pipeline, bson.D{{Key: "$match", Value: condition}})
+	}
+	pipeline = append(pipeline,
+		bson.D{{Key: "$sort", Value: bson.M{"created_at": -1}}},
+		bson.D{{Key: "$facet", Value: bson.M{
+			"items": mongo.Pipeline{
+				{{Key: "$skip", Value: int64((page - 1) * pageSize)}},
+				{{Key: "$limit", Value: int64(pageSize)}},
+				{{Key: "$unset", Value: bson.A{"_registrations", "_user_registrations"}}},
+			},
+			"total": mongo.Pipeline{
+				{{Key: "$count", Value: "count"}},
+			},
+		}}},
+	)
+
+	cursor, err := s.collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		return nil, 0, fmt.Errorf("aggregate announcements: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	var out struct {
+		Items []ListRow `bson:"items"`
+		Total []struct {
+			Count int64 `bson:"count"`
+		} `bson:"total"`
+	}
+	if cursor.Next(ctx) {
+		if err := cursor.Decode(&out); err != nil {
+			return nil, 0, fmt.Errorf("decode announcements: %w", err)
+		}
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate announcements: %w", err)
+	}
+	total := int64(0)
+	if len(out.Total) > 0 {
+		total = out.Total[0].Count
+	}
+	if out.Items == nil {
+		out.Items = []ListRow{}
+	}
+	return out.Items, total, nil
+}
+
+func listStatusFilter(status string) bson.M {
+	switch status {
+	case StatusUnregistered:
+		return bson.M{"registration_count": 0}
+	case StatusRegistered:
+		return bson.M{"registered_count": bson.M{"$gt": 0}}
+	case StatusCompleted:
+		return bson.M{
+			"registration_count": bson.M{"$gt": 0},
+			"registered_count":   0,
+			"completed_count":    bson.M{"$gt": 0},
+		}
+	case StatusRemoved:
+		return bson.M{"removed_at": bson.M{"$ne": nil}}
+	default:
+		return nil
+	}
+}
+
+// UpsertCollected 以 source + external_id 幂等写入共享采集通告。
+// 更新时只刷新来源数据；报名状态在 registrations 集合，不受影响。
 func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *Announcement) (bson.ObjectID, bool, error) {
 	if item.ExternalID == "" {
 		return bson.NilObjectID, false, ErrExternalIDRequired
@@ -127,10 +255,12 @@ func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *An
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
+	// 采集通告全局共享，按 source + external_id 更新，不按 owner 区分。
+	// 否则不同用户触发采集会为同一条上游通告各建一份。
 	filter := bson.M{
-		"owner_openid": owner,
-		"source":       item.Source,
-		"external_id":  item.ExternalID,
+		"source":      item.Source,
+		"external_id": item.ExternalID,
+		"visibility":  VisibilityPublic,
 	}
 	update := bson.M{
 		"$set": bson.M{
@@ -151,6 +281,7 @@ func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *An
 			"summary":           item.Summary,
 			"tags":              item.Tags,
 			"link":              item.Link,
+			"visibility":        VisibilityPublic,
 			"extraction_status": item.ExtractionStatus,
 			"llm_model":         item.LLMModel,
 			"extracted_at":      item.ExtractedAt,
@@ -160,7 +291,7 @@ func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *An
 			"owner_openid": owner,
 			"source":       item.Source,
 			"external_id":  item.ExternalID,
-			"status":       StatusUnregistered,
+			"visibility":   VisibilityPublic,
 			"created_at":   item.CreatedAt,
 		},
 	}
@@ -177,157 +308,15 @@ func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *An
 	return row.ID, result.UpsertedCount > 0, nil
 }
 
-// ExistingExternalIDs 批量返回已存在的外部通告 ID。
-func (s *MongoStore) ExistingExternalIDs(ctx context.Context, owner, source string, ids []string) (map[string]bool, error) {
-	out := make(map[string]bool, len(ids))
-	if len(ids) == 0 {
-		return out, nil
-	}
-	cursor, err := s.collection.Find(ctx, bson.M{
-		"owner_openid": owner,
-		"source":       source,
-		"external_id":  bson.M{"$in": ids},
-	}, options.Find().SetProjection(bson.M{"external_id": 1}))
-	if err != nil {
-		return nil, fmt.Errorf("find existing announcements: %w", err)
-	}
-	defer cursor.Close(ctx)
-
-	for cursor.Next(ctx) {
-		var row struct {
-			ExternalID string `bson:"external_id"`
-		}
-		if err := cursor.Decode(&row); err != nil {
-			return nil, fmt.Errorf("decode existing announcement: %w", err)
-		}
-		if row.ExternalID != "" {
-			out[row.ExternalID] = true
-		}
-	}
-	if err := cursor.Err(); err != nil {
-		return nil, fmt.Errorf("iterate existing announcements: %w", err)
-	}
-	return out, nil
-}
-
-func (s *MongoStore) Get(ctx context.Context, owner string, id bson.ObjectID) (*Announcement, error) {
-	var item Announcement
-	err := s.collection.FindOne(ctx, bson.M{
-		"_id":          id,
-		"owner_openid": owner,
-		"status":       bson.M{"$ne": "archived"},
-	}).Decode(&item)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get announcement: %w", err)
-	}
-	return &item, nil
-}
-
-func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([]Announcement, int64, error) {
-	if query.Page < 1 {
-		query.Page = 1
-	}
-	if query.PageSize < 1 {
-		query.PageSize = 20
-	}
-
-	filter := bson.M{"owner_openid": owner}
-	switch query.Status {
-	case StatusUnregistered:
-		// 兼容早期导入的 active，统一归入未报名。
-		filter["status"] = bson.M{"$in": []interface{}{StatusUnregistered, "active", "", nil}}
-	case StatusRegistered, StatusCompleted, StatusRemoved:
-		filter["status"] = query.Status
-	default:
-		filter["status"] = bson.M{"$ne": "archived"}
-	}
-	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
-		pattern := bson.M{"$regex": regexp.QuoteMeta(keyword), "$options": "i"}
-		filter["$or"] = []bson.M{
-			{"title": pattern},
-			{"content": pattern},
-			{"brand": pattern},
-		}
-	}
-
-	total, err := s.collection.CountDocuments(ctx, filter)
-	if err != nil {
-		return nil, 0, fmt.Errorf("count announcements: %w", err)
-	}
-	if total == 0 {
-		return []Announcement{}, 0, nil
-	}
-
-	opts := options.Find().
-		SetSort(bson.D{{Key: "created_at", Value: -1}}).
-		SetSkip(int64((query.Page - 1) * query.PageSize)).
-		SetLimit(int64(query.PageSize))
-
-	cursor, err := s.collection.Find(ctx, filter, opts)
-	if err != nil {
-		return nil, 0, fmt.Errorf("find announcements: %w", err)
-	}
-	defer cursor.Close(ctx)
-
-	items := make([]Announcement, 0, query.PageSize)
-	if err := cursor.All(ctx, &items); err != nil {
-		return nil, 0, fmt.Errorf("decode announcements: %w", err)
-	}
-	return items, total, nil
-}
-
-func (s *MongoStore) AddRegistration(ctx context.Context, owner string, announcementID, accountID bson.ObjectID, scheduledAt time.Time, address string) error {
-	now := time.Now().UTC()
-	result, err := s.collection.UpdateOne(ctx, bson.M{
-		"_id":                      announcementID,
-		"owner_openid":             owner,
-		"status":                   bson.M{"$ne": "archived"},
-		"registrations.account_id": bson.M{"$ne": accountID},
-	}, bson.M{
-		"$push": bson.M{"registrations": bson.M{
-			"account_id":    accountID,
-			"scheduled_at":  scheduledAt.UTC(),
-			"address":       address,
-			"registered_at": now,
-		}},
-		"$set": bson.M{"updated_at": now},
-	})
-	if err != nil {
-		return fmt.Errorf("add registration: %w", err)
-	}
-	if result.MatchedCount == 0 {
-		total, err := s.collection.CountDocuments(ctx, bson.M{
-			"_id":          announcementID,
-			"owner_openid": owner,
-			"status":       bson.M{"$ne": "archived"},
-		})
-		if err != nil {
-			return fmt.Errorf("check announcement: %w", err)
-		}
-		if total == 0 {
-			return ErrNotFound
-		}
-		// 已经报过名，保持幂等，继续确保通告状态为已报名。
-	}
-
-	if _, err := s.collection.UpdateOne(ctx, bson.M{
-		"_id":          announcementID,
-		"owner_openid": owner,
-		"status":       bson.M{"$in": []interface{}{StatusUnregistered, "active", "", nil}},
-	}, bson.M{
-		"$set": bson.M{"status": StatusRegistered, "updated_at": now},
-	}); err != nil {
-		return fmt.Errorf("update announcement status: %w", err)
-	}
-	return nil
-}
-
-// SetImages 只更新图片引用，保留通告状态和报名记录。
+// SetImages 只更新图片引用，不触碰报名记录。
 func (s *MongoStore) SetImages(ctx context.Context, owner string, id bson.ObjectID, paths []string, ids []bson.ObjectID) error {
-	result, err := s.collection.UpdateOne(ctx, bson.M{"_id": id, "owner_openid": owner}, bson.M{
+	result, err := s.collection.UpdateOne(ctx, bson.M{
+		"_id": id,
+		"$or": []bson.M{
+			{"owner_openid": owner},
+			{"visibility": VisibilityPublic},
+		},
+	}, bson.M{
 		"$set": bson.M{"images": paths, "image_ids": ids, "updated_at": time.Now().UTC()},
 	})
 	if err != nil {
@@ -339,82 +328,26 @@ func (s *MongoStore) SetImages(ctx context.Context, owner string, id bson.Object
 	return nil
 }
 
-func (s *MongoStore) Remove(ctx context.Context, owner string, id bson.ObjectID) error {
+// SetRemovedAt 只软移除私有通告；共享通告不允许调用。
+func (s *MongoStore) SetRemovedAt(ctx context.Context, owner string, id bson.ObjectID, at time.Time) error {
 	now := time.Now().UTC()
-	result, err := s.collection.UpdateOne(ctx, bson.M{
+	filter := bson.M{
 		"_id":          id,
 		"owner_openid": owner,
-		"status": bson.M{"$in": []interface{}{
-			StatusUnregistered, "active", "", nil,
-		}},
-	}, bson.M{
-		"$set": bson.M{"status": StatusRemoved, "updated_at": now},
+		"removed_at":   nil,
+		"$or": []bson.M{
+			{"visibility": VisibilityPrivate},
+			{"visibility": bson.M{"$exists": false}, "source": bson.M{"$ne": SourceCrab}},
+		},
+	}
+	result, err := s.collection.UpdateOne(ctx, filter, bson.M{
+		"$set": bson.M{"removed_at": at.UTC(), "updated_at": now},
 	})
 	if err != nil {
 		return fmt.Errorf("remove announcement: %w", err)
 	}
-	if result.MatchedCount > 0 {
-		return nil
-	}
-
-	total, err := s.collection.CountDocuments(ctx, bson.M{
-		"_id":          id,
-		"owner_openid": owner,
-		"status":       bson.M{"$ne": "archived"},
-	})
-	if err != nil {
-		return fmt.Errorf("check announcement before remove: %w", err)
-	}
-	if total == 0 {
+	if result.MatchedCount == 0 {
 		return ErrNotFound
 	}
-	return ErrCannotRemove
-}
-
-func (s *MongoStore) Complete(ctx context.Context, owner string, id bson.ObjectID) error {
-	now := time.Now().UTC()
-	result, err := s.collection.UpdateOne(ctx, bson.M{
-		"_id":          id,
-		"owner_openid": owner,
-		"status":       StatusRegistered,
-	}, bson.M{
-		"$set": bson.M{"status": StatusCompleted, "updated_at": now},
-	})
-	if err != nil {
-		return fmt.Errorf("complete announcement: %w", err)
-	}
-	if result.MatchedCount > 0 {
-		return nil
-	}
-
-	total, err := s.collection.CountDocuments(ctx, bson.M{
-		"_id":          id,
-		"owner_openid": owner,
-		"status":       bson.M{"$ne": "archived"},
-	})
-	if err != nil {
-		return fmt.Errorf("check announcement before complete: %w", err)
-	}
-	if total == 0 {
-		return ErrNotFound
-	}
-	return ErrCannotComplete
-}
-
-func (s *MongoStore) ListWithRegistrations(ctx context.Context, owner string) ([]Announcement, error) {
-	cursor, err := s.collection.Find(ctx, bson.M{
-		"owner_openid":    owner,
-		"registrations.0": bson.M{"$exists": true},
-		"status":          bson.M{"$nin": []interface{}{"archived", StatusRemoved}},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("find registrations: %w", err)
-	}
-	defer cursor.Close(ctx)
-
-	items := make([]Announcement, 0)
-	if err := cursor.All(ctx, &items); err != nil {
-		return nil, fmt.Errorf("decode registrations: %w", err)
-	}
-	return items, nil
+	return nil
 }

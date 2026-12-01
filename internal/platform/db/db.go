@@ -127,6 +127,54 @@ func EnsureIndexes(ctx context.Context, s *Store) error {
 			},
 		},
 		{
+			collection: "registrations",
+			index: mongo.IndexModel{
+				Keys: bson.D{
+					{Key: "announcement_id", Value: 1},
+					{Key: "account_id", Value: 1},
+				},
+				Options: options.Index().
+					SetName("uniq_registration_account").
+					SetUnique(true),
+			},
+		},
+		{
+			collection: "registrations",
+			index: mongo.IndexModel{
+				Keys: bson.D{
+					{Key: "owner_openid", Value: 1},
+					{Key: "status", Value: 1},
+				},
+			},
+		},
+		{
+			collection: "registrations",
+			index: mongo.IndexModel{
+				Keys: bson.D{
+					{Key: "announcement_id", Value: 1},
+					{Key: "owner_openid", Value: 1},
+				},
+			},
+		},
+		{
+			collection: "registrations",
+			index: mongo.IndexModel{
+				Keys: bson.D{
+					{Key: "owner_openid", Value: 1},
+					{Key: "scheduled_at", Value: 1},
+				},
+			},
+		},
+		{
+			collection: "announcements",
+			index: mongo.IndexModel{
+				Keys: bson.D{
+					{Key: "visibility", Value: 1},
+					{Key: "created_at", Value: -1},
+				},
+			},
+		},
+		{
 			collection: "announcements",
 			index: mongo.IndexModel{
 				Keys: bson.D{

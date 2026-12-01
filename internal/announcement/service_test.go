@@ -30,12 +30,10 @@ type fakeStore struct {
 	inserted      *Announcement
 	upserted      *Announcement
 	upsertCreated bool
-	existing      map[string]bool
 	item          *Announcement
-	list          []Announcement
+	list          []ListRow
 	insertErr     error
 	upsertErr     error
-	existingErr   error
 	getErr        error
 	listErr       error
 }
@@ -58,16 +56,6 @@ func (f *fakeStore) UpsertCollected(_ context.Context, _ string, item *Announcem
 	return item.ID, f.upsertCreated, nil
 }
 
-func (f *fakeStore) ExistingExternalIDs(_ context.Context, _, _ string, _ []string) (map[string]bool, error) {
-	if f.existingErr != nil {
-		return nil, f.existingErr
-	}
-	if f.existing == nil {
-		return map[string]bool{}, nil
-	}
-	return f.existing, nil
-}
-
 func (f *fakeStore) Get(_ context.Context, _ string, id bson.ObjectID) (*Announcement, error) {
 	if f.getErr != nil {
 		return nil, f.getErr
@@ -78,7 +66,7 @@ func (f *fakeStore) Get(_ context.Context, _ string, id bson.ObjectID) (*Announc
 	return f.item, nil
 }
 
-func (f *fakeStore) List(_ context.Context, _ string, _ ListQuery) ([]Announcement, int64, error) {
+func (f *fakeStore) List(_ context.Context, _ string, _ ListQuery) ([]ListRow, int64, error) {
 	if f.listErr != nil {
 		return nil, 0, f.listErr
 	}
@@ -92,53 +80,11 @@ func (f *fakeStore) AdminGet(_ context.Context, id bson.ObjectID) (*Announcement
 	return f.item, nil
 }
 
-func (f *fakeStore) AdminList(_ context.Context, _ AdminListQuery) ([]Announcement, int64, error) {
+func (f *fakeStore) AdminList(_ context.Context, _ AdminListQuery) ([]ListRow, int64, error) {
 	if f.listErr != nil {
 		return nil, 0, f.listErr
 	}
 	return f.list, int64(len(f.list)), nil
-}
-
-func (f *fakeStore) AddRegistration(_ context.Context, _ string, announcementID, accountID bson.ObjectID, scheduledAt time.Time, address string) error {
-	if f.getErr != nil {
-		return f.getErr
-	}
-	if f.item == nil || f.item.ID != announcementID {
-		return ErrNotFound
-	}
-	f.item.Registrations = append(f.item.Registrations, AnnouncementRegistration{
-		AccountID:    accountID,
-		ScheduledAt:  scheduledAt,
-		Address:      address,
-		RegisteredAt: time.Now().UTC(),
-	})
-	return nil
-}
-
-func (f *fakeStore) Complete(_ context.Context, _ string, id bson.ObjectID) error {
-	if f.item == nil || f.item.ID != id {
-		return ErrNotFound
-	}
-	if f.item.Status != StatusRegistered {
-		return ErrCannotComplete
-	}
-	f.item.Status = StatusCompleted
-	return nil
-}
-
-func (f *fakeStore) Remove(_ context.Context, _ string, id bson.ObjectID) error {
-	if f.item == nil || f.item.ID != id {
-		return ErrNotFound
-	}
-	if f.item.Status != StatusUnregistered && f.item.Status != "active" && f.item.Status != "" {
-		return ErrCannotRemove
-	}
-	f.item.Status = StatusRemoved
-	return nil
-}
-
-func (f *fakeStore) ListWithRegistrations(_ context.Context, _ string) ([]Announcement, error) {
-	return f.list, nil
 }
 
 func (f *fakeStore) SetImages(_ context.Context, _ string, id bson.ObjectID, paths []string, ids []bson.ObjectID) error {
@@ -150,9 +96,145 @@ func (f *fakeStore) SetImages(_ context.Context, _ string, id bson.ObjectID, pat
 	return nil
 }
 
+func (f *fakeStore) SetRemovedAt(_ context.Context, _ string, id bson.ObjectID, at time.Time) error {
+	if f.item == nil || f.item.ID != id {
+		return ErrNotFound
+	}
+	f.item.RemovedAt = &at
+	return nil
+}
+
+type fakeRegistrationStore struct {
+	items         []Registration
+	schedules     []RegistrationSchedule
+	completeCount int64
+	err           error
+}
+
+func (f *fakeRegistrationStore) Upsert(_ context.Context, item *Registration) (bool, error) {
+	if f.err != nil {
+		return false, f.err
+	}
+	for i := range f.items {
+		if f.items[i].AnnouncementID == item.AnnouncementID && f.items[i].AccountID == item.AccountID {
+			if item.ID.IsZero() {
+				item.ID = f.items[i].ID
+			}
+			f.items[i] = *item
+			return false, nil
+		}
+	}
+	item.ID = bson.NewObjectID()
+	f.items = append(f.items, *item)
+	return true, nil
+}
+
+func (f *fakeRegistrationStore) FindByAccount(_ context.Context, announcementID, accountID bson.ObjectID) (*Registration, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	for i := range f.items {
+		if f.items[i].AnnouncementID == announcementID && f.items[i].AccountID == accountID {
+			item := f.items[i]
+			return &item, nil
+		}
+	}
+	return nil, ErrRegistrationNotFound
+}
+
+func (f *fakeRegistrationStore) ListByAnnouncement(_ context.Context, announcementID bson.ObjectID, owner string) ([]Registration, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := make([]Registration, 0)
+	for _, item := range f.items {
+		if item.AnnouncementID == announcementID && item.OwnerOpenID == owner {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRegistrationStore) ListByAnnouncementAll(_ context.Context, announcementID bson.ObjectID) ([]Registration, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := make([]Registration, 0)
+	for _, item := range f.items {
+		if item.AnnouncementID == announcementID {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRegistrationStore) Counts(_ context.Context, announcementID bson.ObjectID, owner string) (RegistrationCounts, error) {
+	if f.err != nil {
+		return RegistrationCounts{}, f.err
+	}
+	var counts RegistrationCounts
+	for _, item := range f.items {
+		if item.AnnouncementID != announcementID || item.OwnerOpenID != owner {
+			continue
+		}
+		counts.Total++
+		switch item.Status {
+		case StatusRegistered:
+			counts.Registered++
+		case StatusCompleted:
+			counts.Completed++
+		}
+	}
+	return counts, nil
+}
+
+func (f *fakeRegistrationStore) CountAll(_ context.Context, announcementID bson.ObjectID) (int64, error) {
+	if f.err != nil {
+		return 0, f.err
+	}
+	var total int64
+	for _, item := range f.items {
+		if item.AnnouncementID == announcementID {
+			total++
+		}
+	}
+	return total, nil
+}
+
+func (f *fakeRegistrationStore) Complete(_ context.Context, owner string, announcementID bson.ObjectID) (int64, error) {
+	if f.err != nil {
+		return 0, f.err
+	}
+	if f.completeCount > 0 {
+		return f.completeCount, nil
+	}
+	var completed int64
+	for i := range f.items {
+		if f.items[i].AnnouncementID == announcementID && f.items[i].OwnerOpenID == owner && f.items[i].Status == StatusRegistered {
+			f.items[i].Status = StatusCompleted
+			completed++
+		}
+	}
+	return completed, nil
+}
+
+func (f *fakeRegistrationStore) ListSchedules(_ context.Context, _ string) ([]RegistrationSchedule, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.schedules, nil
+}
+
+func newTestService(store Store, extractor Extractor, registrations RegistrationStore) *Service {
+	if registrations == nil {
+		registrations = &fakeRegistrationStore{}
+	}
+	return NewService(store, extractor, registrations)
+}
+
 func TestImportDerivesTitleAndSource(t *testing.T) {
 	store := &fakeStore{}
-	service := NewService(store, nil)
+	service := newTestService(store, nil, nil)
 
 	item, err := service.Import(context.Background(), "owner-a", ImportInput{
 		Content: "# 美妆品牌招募\n要求：女性向，粉丝 1w 以上",
@@ -167,17 +249,20 @@ func TestImportDerivesTitleAndSource(t *testing.T) {
 	if store.inserted.Title != "美妆品牌招募" {
 		t.Fatalf("title = %q", store.inserted.Title)
 	}
-	if store.inserted.Source != "text" || store.inserted.Status != StatusUnregistered {
-		t.Fatalf("source/status = %s/%s", store.inserted.Source, store.inserted.Status)
+	if store.inserted.Source != SourceText || store.inserted.Visibility != VisibilityPrivate {
+		t.Fatalf("source/visibility = %s/%s", store.inserted.Source, store.inserted.Visibility)
 	}
 	if item.ID == "" {
 		t.Fatal("public ID is empty")
+	}
+	if item.Visibility != VisibilityPrivate || item.Status != StatusUnregistered {
+		t.Fatalf("public visibility/status = %s/%s", item.Visibility, item.Status)
 	}
 }
 
 func TestImportLinkOnly(t *testing.T) {
 	store := &fakeStore{}
-	service := NewService(store, nil)
+	service := newTestService(store, nil, nil)
 
 	item, err := service.Import(context.Background(), "owner-a", ImportInput{Link: "https://example.com/note/1"})
 	if err != nil {
@@ -186,14 +271,14 @@ func TestImportLinkOnly(t *testing.T) {
 	if item.Title != "通告链接" {
 		t.Fatalf("title = %q, want 通告链接", item.Title)
 	}
-	if item.Source != "link" || item.Content != "https://example.com/note/1" {
+	if item.Source != SourceLink || item.Content != "https://example.com/note/1" {
 		t.Fatalf("item = %+v", item)
 	}
 }
 
 func TestImportExtractsLinkFromContent(t *testing.T) {
 	store := &fakeStore{}
-	service := NewService(store, nil)
+	service := newTestService(store, nil, nil)
 
 	item, err := service.Import(context.Background(), "owner-a", ImportInput{
 		Content: "报名看这里 https://example.com/note/2\n截止周五",
@@ -201,7 +286,7 @@ func TestImportExtractsLinkFromContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
-	if item.Link != "https://example.com/note/2" || item.Source != "link" {
+	if item.Link != "https://example.com/note/2" || item.Source != SourceLink {
 		t.Fatalf("item = %+v", item)
 	}
 }
@@ -228,7 +313,7 @@ func TestImportUsesExtraction(t *testing.T) {
 			Link:          "https://example.com/note/1",
 		},
 	}
-	service := NewService(store, extractor)
+	service := newTestService(store, extractor, nil)
 
 	item, err := service.Import(context.Background(), "owner-a", ImportInput{
 		Title:   "调用方传入的标题",
@@ -263,7 +348,7 @@ func TestImportUsesExtraction(t *testing.T) {
 func TestImportExtractionFailureStillSavesRaw(t *testing.T) {
 	store := &fakeStore{}
 	extractor := &fakeExtractor{model: "deepseek-flash", err: errors.New("timeout")}
-	service := NewService(store, extractor)
+	service := newTestService(store, extractor, nil)
 
 	_, err := service.Import(context.Background(), "owner-a", ImportInput{
 		Content: "# 品牌招募\n正文",
@@ -284,7 +369,7 @@ func TestImportExtractionFailureStillSavesRaw(t *testing.T) {
 
 func TestImportSkipsExtractionWithoutExtractor(t *testing.T) {
 	store := &fakeStore{}
-	service := NewService(store, nil)
+	service := newTestService(store, nil, nil)
 
 	item, err := service.Import(context.Background(), "owner-a", ImportInput{Content: "通告正文"})
 	if err != nil {
@@ -299,7 +384,7 @@ func TestImportSkipsExtractionWithoutExtractor(t *testing.T) {
 }
 
 func TestImportRequiresContent(t *testing.T) {
-	service := NewService(&fakeStore{}, nil)
+	service := newTestService(&fakeStore{}, nil, nil)
 	_, err := service.Import(context.Background(), "owner-a", ImportInput{Title: "空通告"})
 	if !errors.Is(err, ErrContentRequired) {
 		t.Fatalf("err = %v, want ErrContentRequired", err)
@@ -307,7 +392,7 @@ func TestImportRequiresContent(t *testing.T) {
 }
 
 func TestImportRejectsLongContent(t *testing.T) {
-	service := NewService(&fakeStore{}, nil)
+	service := newTestService(&fakeStore{}, nil, nil)
 	_, err := service.Import(context.Background(), "owner-a", ImportInput{Content: strings.Repeat("a", 20001)})
 	if !errors.Is(err, ErrContentTooLong) {
 		t.Fatalf("err = %v, want ErrContentTooLong", err)
@@ -315,8 +400,13 @@ func TestImportRejectsLongContent(t *testing.T) {
 }
 
 func TestListNormalizesPagination(t *testing.T) {
-	store := &fakeStore{list: []Announcement{{ID: bson.NewObjectID(), Title: "通告"}}}
-	service := NewService(store, nil)
+	store := &fakeStore{list: []ListRow{{
+		Announcement:      Announcement{ID: bson.NewObjectID(), Title: "通告", Visibility: VisibilityPublic},
+		RegistrationCount: 2,
+		RegisteredCount:   1,
+		CompletedCount:    1,
+	}}}
+	service := newTestService(store, nil, nil)
 
 	out, err := service.List(context.Background(), "owner-a", ListQuery{Page: 0, PageSize: 100})
 	if err != nil {
@@ -328,6 +418,12 @@ func TestListNormalizesPagination(t *testing.T) {
 	if out.Total != 1 || len(out.Items) != 1 {
 		t.Fatalf("total/items = %d/%d", out.Total, len(out.Items))
 	}
+	if out.Items[0].Status != StatusRegistered {
+		t.Fatalf("status = %q, want %q", out.Items[0].Status, StatusRegistered)
+	}
+	if out.Items[0].RegistrationCount != 2 || out.Items[0].RegisteredCount != 1 || out.Items[0].CompletedCount != 1 {
+		t.Fatalf("counts = %+v", out.Items[0])
+	}
 }
 
 func TestGet(t *testing.T) {
@@ -336,10 +432,16 @@ func TestGet(t *testing.T) {
 		ID:               id,
 		Title:            "美妆品牌招募",
 		Content:          "正文",
-		Status:           "active",
+		Source:           SourceText,
 		ExtractionStatus: "ok",
 	}}
-	service := NewService(store, nil)
+	registrations := &fakeRegistrationStore{items: []Registration{{
+		AnnouncementID: id,
+		OwnerOpenID:    "owner-a",
+		AccountID:      bson.NewObjectID(),
+		Status:         StatusRegistered,
+	}}}
+	service := newTestService(store, nil, registrations)
 
 	item, err := service.Get(context.Background(), "owner-a", id.Hex())
 	if err != nil {
@@ -347,6 +449,9 @@ func TestGet(t *testing.T) {
 	}
 	if item.ID != id.Hex() || item.Title != "美妆品牌招募" {
 		t.Fatalf("item = %+v", item)
+	}
+	if item.Status != StatusRegistered || item.Visibility != VisibilityPrivate {
+		t.Fatalf("status/visibility = %s/%s", item.Status, item.Visibility)
 	}
 
 	if _, err := service.Get(context.Background(), "owner-a", "not-an-object-id"); !errors.Is(err, ErrNotFound) {
@@ -357,15 +462,19 @@ func TestGet(t *testing.T) {
 	}
 }
 
-func TestPublicNormalizesLegacyStatus(t *testing.T) {
-	item := &Announcement{Status: "active"}
-	if got := item.Public().Status; got != StatusUnregistered {
-		t.Fatalf("legacy status = %q, want %q", got, StatusUnregistered)
+func TestRegistrationCountsStatus(t *testing.T) {
+	if got := (RegistrationCounts{}).Status(nil); got != StatusUnregistered {
+		t.Fatalf("empty status = %q", got)
 	}
-
-	item.Status = StatusRemoved
-	if got := item.Public().Status; got != StatusRemoved {
-		t.Fatalf("removed status = %q, want %q", got, StatusRemoved)
+	if got := (RegistrationCounts{Total: 2, Completed: 2}).Status(nil); got != StatusCompleted {
+		t.Fatalf("completed status = %q", got)
+	}
+	if got := (RegistrationCounts{Total: 2, Registered: 1, Completed: 1}).Status(nil); got != StatusRegistered {
+		t.Fatalf("mixed status = %q", got)
+	}
+	removedAt := time.Now()
+	if got := (RegistrationCounts{Total: 1, Registered: 1}).Status(&removedAt); got != StatusRemoved {
+		t.Fatalf("removed status = %q", got)
 	}
 }
 
@@ -374,31 +483,29 @@ func TestRegister(t *testing.T) {
 	accountID := bson.NewObjectID()
 	scheduledAt := time.Date(2026, 11, 28, 10, 30, 0, 0, time.UTC)
 	store := &fakeStore{item: &Announcement{
-		ID:     announcementID,
-		Title:  "测试通告",
-		Status: StatusUnregistered,
+		ID:         announcementID,
+		Title:      "测试通告",
+		Visibility: VisibilityPrivate,
 	}}
-	service := NewService(store, nil)
+	registrations := &fakeRegistrationStore{}
+	service := newTestService(store, nil, registrations)
 
 	result, err := service.Register(context.Background(), "owner-a", announcementID.Hex(), accountID.Hex(), scheduledAt, "上海市静安区")
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	if !result.Registered || result.AccountID != accountID.Hex() {
+	if !result.Registered || result.AccountID != accountID.Hex() || result.Status != StatusRegistered {
 		t.Fatalf("result = %+v", result)
 	}
 	if !result.ScheduledAt.Equal(scheduledAt) || result.Address != "上海市静安区" {
 		t.Fatalf("result schedule/address = %v/%q", result.ScheduledAt, result.Address)
 	}
-	if len(store.item.Registrations) != 1 {
-		t.Fatalf("registrations = %+v", store.item.Registrations)
+	if len(registrations.items) != 1 {
+		t.Fatalf("registrations = %+v", registrations.items)
 	}
-	registration := store.item.Registrations[0]
+	registration := registrations.items[0]
 	if registration.AccountID != accountID || !registration.ScheduledAt.Equal(scheduledAt) || registration.Address != "上海市静安区" {
 		t.Fatalf("registration = %+v", registration)
-	}
-	if len(store.item.Public().Registrations) != 1 {
-		t.Fatalf("public registrations = %+v", store.item.Public().Registrations)
 	}
 
 	if _, err := service.Register(context.Background(), "owner-a", "bad", accountID.Hex(), scheduledAt, "地址"); !errors.Is(err, ErrNotFound) {
@@ -415,25 +522,93 @@ func TestRegister(t *testing.T) {
 	}
 }
 
+func TestRegisterAllowsMultipleAccountsAndRejectsCompleted(t *testing.T) {
+	announcementID := bson.NewObjectID()
+	accountOne := bson.NewObjectID()
+	accountTwo := bson.NewObjectID()
+	scheduledAt := time.Date(2026, 11, 28, 10, 30, 0, 0, time.UTC)
+	store := &fakeStore{item: &Announcement{ID: announcementID, Visibility: VisibilityPublic}}
+	registrations := &fakeRegistrationStore{}
+	service := newTestService(store, nil, registrations)
+
+	if _, err := service.Register(context.Background(), "owner-a", announcementID.Hex(), accountOne.Hex(), scheduledAt, "地址一"); err != nil {
+		t.Fatalf("register account one: %v", err)
+	}
+	if _, err := service.Register(context.Background(), "owner-a", announcementID.Hex(), accountTwo.Hex(), scheduledAt, "地址二"); err != nil {
+		t.Fatalf("register account two: %v", err)
+	}
+	if len(registrations.items) != 2 {
+		t.Fatalf("registrations = %+v", registrations.items)
+	}
+
+	registrations.items[0].Status = StatusCompleted
+	if _, err := service.Register(context.Background(), "owner-a", announcementID.Hex(), accountOne.Hex(), scheduledAt, "地址一"); !errors.Is(err, ErrRegistrationCompleted) {
+		t.Fatalf("completed register err = %v, want ErrRegistrationCompleted", err)
+	}
+}
+
 func TestRemove(t *testing.T) {
 	id := bson.NewObjectID()
-	store := &fakeStore{item: &Announcement{ID: id, Title: "待移除", Status: StatusUnregistered}}
-	service := NewService(store, nil)
+	store := &fakeStore{item: &Announcement{ID: id, Title: "待移除", Visibility: VisibilityPrivate}}
+	service := newTestService(store, nil, nil)
 
 	if err := service.Remove(context.Background(), "owner-a", id.Hex()); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
-	if store.item.Status != StatusRemoved {
-		t.Fatalf("status = %q, want %q", store.item.Status, StatusRemoved)
+	if store.item.RemovedAt == nil {
+		t.Fatal("removed_at is nil")
 	}
 	if err := service.Remove(context.Background(), "owner-a", "bad"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("invalid id err = %v, want ErrNotFound", err)
 	}
 
-	registered := &fakeStore{item: &Announcement{ID: bson.NewObjectID(), Status: StatusRegistered}}
-	service = NewService(registered, nil)
+	shared := &fakeStore{item: &Announcement{ID: bson.NewObjectID(), Visibility: VisibilityPublic}}
+	service = newTestService(shared, nil, nil)
+	if err := service.Remove(context.Background(), "owner-a", shared.item.ID.Hex()); !errors.Is(err, ErrSharedCannotRemove) {
+		t.Fatalf("shared remove err = %v, want ErrSharedCannotRemove", err)
+	}
+
+	registered := &fakeStore{item: &Announcement{ID: bson.NewObjectID(), Visibility: VisibilityPrivate}}
+	registrations := &fakeRegistrationStore{items: []Registration{{
+		AnnouncementID: registered.item.ID,
+		OwnerOpenID:    "owner-a",
+		AccountID:      bson.NewObjectID(),
+		Status:         StatusRegistered,
+	}}}
+	service = newTestService(registered, nil, registrations)
 	if err := service.Remove(context.Background(), "owner-a", registered.item.ID.Hex()); !errors.Is(err, ErrCannotRemove) {
 		t.Fatalf("registered remove err = %v, want ErrCannotRemove", err)
+	}
+}
+
+func TestComplete(t *testing.T) {
+	id := bson.NewObjectID()
+	store := &fakeStore{item: &Announcement{ID: id, Visibility: VisibilityPublic}}
+	accountOne := bson.NewObjectID()
+	accountTwo := bson.NewObjectID()
+	registrations := &fakeRegistrationStore{items: []Registration{
+		{AnnouncementID: id, OwnerOpenID: "owner-a", AccountID: accountOne, Status: StatusRegistered},
+		{AnnouncementID: id, OwnerOpenID: "owner-a", AccountID: accountTwo, Status: StatusRegistered},
+		{AnnouncementID: id, OwnerOpenID: "owner-b", AccountID: bson.NewObjectID(), Status: StatusRegistered},
+	}}
+	service := newTestService(store, nil, registrations)
+
+	completed, err := service.Complete(context.Background(), "owner-a", id.Hex())
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if completed != 2 {
+		t.Fatalf("completed = %d, want 2", completed)
+	}
+	if registrations.items[0].Status != StatusCompleted || registrations.items[1].Status != StatusCompleted {
+		t.Fatalf("owner-a registrations = %+v", registrations.items[:2])
+	}
+	if registrations.items[2].Status != StatusRegistered {
+		t.Fatalf("owner-b registration was modified: %+v", registrations.items[2])
+	}
+
+	if _, err := service.Complete(context.Background(), "owner-a", id.Hex()); !errors.Is(err, ErrCannotComplete) {
+		t.Fatalf("second complete err = %v, want ErrCannotComplete", err)
 	}
 }
 
@@ -441,17 +616,16 @@ func TestListRegistrationSchedules(t *testing.T) {
 	announcementID := bson.NewObjectID()
 	accountID := bson.NewObjectID()
 	scheduledAt := time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC)
-	store := &fakeStore{list: []Announcement{{
-		ID:    announcementID,
-		Title: "测试通告",
-		Brand: "测试品牌",
-		Registrations: []AnnouncementRegistration{{
-			AccountID:   accountID,
-			ScheduledAt: scheduledAt,
-			Address:     "上海市静安区",
-		}},
+	registrations := &fakeRegistrationStore{schedules: []RegistrationSchedule{{
+		AnnouncementID:    announcementID.Hex(),
+		AnnouncementTitle: "测试通告",
+		Brand:             "测试品牌",
+		AccountID:         accountID.Hex(),
+		ScheduledAt:       scheduledAt,
+		Address:           "上海市静安区",
+		Status:            StatusRegistered,
 	}}}
-	service := NewService(store, nil)
+	service := newTestService(&fakeStore{}, nil, registrations)
 
 	items, err := service.ListRegistrationSchedules(context.Background(), "owner-a")
 	if err != nil {
@@ -471,7 +645,7 @@ func TestListRegistrationSchedules(t *testing.T) {
 
 func TestUpsertCollectedNormalizesInput(t *testing.T) {
 	store := &fakeStore{upsertCreated: true}
-	service := NewService(store, nil)
+	service := newTestService(store, nil, nil)
 	published := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 
 	_, created, err := service.UpsertCollected(context.Background(), "owner-a", CollectedInput{
@@ -492,8 +666,8 @@ func TestUpsertCollectedNormalizesInput(t *testing.T) {
 	if item.Title != "这是正文" || item.Source != "crab" || item.ExternalID != "task-1" {
 		t.Fatalf("item = %+v", item)
 	}
-	if item.Status != StatusUnregistered || item.ExtractionStatus != "ok" || item.LLMModel != "crab" {
-		t.Fatalf("item status/extraction = %+v", item)
+	if item.Visibility != VisibilityPublic || item.ExtractionStatus != "ok" || item.LLMModel != "crab" {
+		t.Fatalf("item visibility/extraction = %+v", item)
 	}
 	if item.FansMin != 1000 || len(item.Tags) != 2 {
 		t.Fatalf("fans/tags = %d/%v", item.FansMin, item.Tags)
@@ -504,7 +678,7 @@ func TestUpsertCollectedNormalizesInput(t *testing.T) {
 }
 
 func TestUpsertCollectedRequiresExternalID(t *testing.T) {
-	service := NewService(&fakeStore{}, nil)
+	service := newTestService(&fakeStore{}, nil, nil)
 	_, _, err := service.UpsertCollected(context.Background(), "owner-a", CollectedInput{Content: "正文"})
 	if !errors.Is(err, ErrExternalIDRequired) {
 		t.Fatalf("err = %v, want ErrExternalIDRequired", err)
