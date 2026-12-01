@@ -3,9 +3,8 @@
 <html lang="zh-CN">
 {{template "partial/head" .}}
 <body>
-<div class="d-flex flex-column flex-md-row">
-  {{template "partial/nav" .}}
-  <main class="main flex-grow-1 p-3 p-md-4">
+{{template "partial/nav" .}}
+<main class="container-fluid py-3 py-md-4 admin-main">
     {{template "partial/flash" .}}
     {{$item := .Data.Item}}
     <div class="d-flex justify-content-between align-items-center mb-3">
@@ -99,8 +98,7 @@
         </div>
       </div>
     </div>
-  </main>
-</div>
+</main>
 {{template "partial/foot" .}}
 </body>
 </html>

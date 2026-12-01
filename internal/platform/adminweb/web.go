@@ -91,6 +91,20 @@ func funcMap() template.FuncMap {
 				return value
 			}
 		},
+		"statusClass": func(value string) string {
+			switch value {
+			case "unregistered":
+				return "text-bg-primary"
+			case "registered":
+				return "text-bg-success"
+			case "completed":
+				return "text-bg-secondary"
+			case "removed":
+				return "text-bg-dark"
+			default:
+				return "text-bg-light"
+			}
+		},
 		"taskStatusLabel": func(value string) string {
 			switch value {
 			case "ok":

@@ -6,16 +6,34 @@
   <link rel="stylesheet" href="/admin/static/vendor/bootstrap.min.css">
   <style>
     body { background: #f5f6f8; }
-    .sidebar { width: 220px; min-height: 100vh; background: linear-gradient(180deg, #0f4c81, #0b3156); }
-    .sidebar a { color: #dbe9f6; text-decoration: none; display: block; padding: .55rem 1rem; border-radius: .375rem; }
-    .sidebar a:hover, .sidebar a.active { color: #fff; background: rgba(255,255,255,.14); }
-    .sidebar .group { color: rgba(255,255,255,.5); font-size: .78rem; padding: 1rem 1rem .25rem; }
-    .main { min-width: 0; }
+    .admin-nav {
+      background: linear-gradient(90deg, #0f4c81, #0b3156);
+      box-shadow: 0 .125rem .5rem rgba(0,0,0,.12);
+    }
+    .admin-nav .navbar-brand { font-weight: 700; letter-spacing: .02em; }
+    .admin-nav .nav-link { color: rgba(255,255,255,.72); }
+    .admin-nav .nav-link:hover, .admin-nav .nav-link.active { color: #fff; }
+    .admin-main { max-width: 1440px; margin: 0 auto; }
     .card { border: 0; box-shadow: 0 .125rem .5rem rgba(0,0,0,.05); }
     .table-responsive thead th { position: sticky; top: 0; background: #fff; z-index: 1; }
     .content-pre { white-space: pre-wrap; word-break: break-word; }
-    .flash-toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 1090; max-width: min(520px, calc(100vw - 32px)); }
-    @media (max-width: 767.98px) { .sidebar { width: 100%; min-height: auto; } }
+    .flash-toast { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 1090; max-width: min(520px, calc(100vw - 32px)); }
+    .announcement-card {
+      color: inherit; text-decoration: none; overflow: hidden;
+      transition: transform .15s ease, box-shadow .15s ease;
+    }
+    .announcement-card:hover { transform: translateY(-2px); box-shadow: 0 .5rem 1.25rem rgba(15,76,129,.15); }
+    .announcement-card__cover { width: 100%; height: 180px; object-fit: cover; background: #e9eef5; }
+    .announcement-card__cover--empty { display: flex; align-items: center; justify-content: center; color: #93a1b3; font-size: .9rem; }
+    .announcement-card__title {
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden; min-height: 2.8em; line-height: 1.4;
+    }
+    .announcement-card .card-footer { border-top: 1px solid #eef1f5; }
+    @media (max-width: 767.98px) {
+      .announcement-card__cover { height: 160px; }
+      .admin-main { padding-left: .75rem !important; padding-right: .75rem !important; }
+    }
   </style>
 </head>
 {{end}}

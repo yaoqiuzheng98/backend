@@ -3,94 +3,95 @@
 <html lang="zh-CN">
 {{template "partial/head" .}}
 <body>
-<div class="d-flex flex-column flex-md-row">
-  {{template "partial/nav" .}}
-  <main class="main flex-grow-1 p-3 p-md-4">
-    {{template "partial/flash" .}}
-    <div class="d-flex justify-content-between align-items-center mb-1">
-      <h4 class="m-0">通告列表</h4>
-      <span class="text-muted small">共 {{.Data.Total}} 条</span>
-    </div>
+{{template "partial/nav" .}}
+<main class="container-fluid py-3 py-md-4 admin-main">
+  {{template "partial/flash" .}}
+  <div class="d-flex justify-content-between align-items-center mb-1">
+    <h4 class="m-0">通告列表</h4>
+    <span class="text-muted small">共 {{.Data.Total}} 条</span>
+  </div>
 
-    <form method="get" action="/admin/announcements" class="card card-body py-2 mb-3">
-      <div class="row g-2 align-items-end">
-        <div class="col-6 col-md-2">
-          <label class="form-label small mb-1">供应商</label>
-          <select class="form-select form-select-sm" name="source">
-            <option value="">全部</option>
-            <option value="crab" {{if eq .Data.Filter.Source "crab"}}selected{{end}}>螃蟹通告</option>
-            <option value="text" {{if eq .Data.Filter.Source "text"}}selected{{end}}>文本导入</option>
-            <option value="link" {{if eq .Data.Filter.Source "link"}}selected{{end}}>链接导入</option>
-          </select>
-        </div>
-        <div class="col-6 col-md-3">
-          <label class="form-label small mb-1">通告名称</label>
-          <input class="form-control form-control-sm" name="keyword" value="{{.Data.Filter.Keyword}}" placeholder="标题/正文/品牌">
-        </div>
-        <div class="col-6 col-md-2">
-          <label class="form-label small mb-1">地区</label>
-          <input class="form-control form-control-sm" name="city" value="{{.Data.Filter.City}}" placeholder="如 上海">
-        </div>
-        <div class="col-6 col-md-2">
-          <label class="form-label small mb-1">赛道</label>
-          <input class="form-control form-control-sm" name="category" value="{{.Data.Filter.Category}}" placeholder="如 母婴">
-        </div>
-        <div class="col-6 col-md-2">
-          <label class="form-label small mb-1">状态</label>
-          <select class="form-select form-select-sm" name="status">
-            <option value="">全部</option>
-            <option value="unregistered" {{if eq .Data.Filter.Status "unregistered"}}selected{{end}}>未报名</option>
-            <option value="registered" {{if eq .Data.Filter.Status "registered"}}selected{{end}}>已报名</option>
-            <option value="completed" {{if eq .Data.Filter.Status "completed"}}selected{{end}}>已完成</option>
-            <option value="removed" {{if eq .Data.Filter.Status "removed"}}selected{{end}}>已移除</option>
-          </select>
-        </div>
-        <div class="col-6 col-md-2">
-          <label class="form-label small mb-1">归属 openid</label>
-          <input class="form-control form-control-sm" name="owner" value="{{.Data.Filter.Owner}}" placeholder="全部">
-        </div>
-        <div class="col-12 col-md-1 d-flex gap-1">
-          <button class="btn btn-sm btn-primary flex-grow-1">筛选</button>
-          <a class="btn btn-sm btn-outline-secondary" href="/admin/announcements">重置</a>
-        </div>
+  <form method="get" action="/admin/announcements" class="card card-body py-2 mb-3">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1">供应商</label>
+        <select class="form-select form-select-sm" name="source">
+          <option value="">全部</option>
+          <option value="crab" {{if eq .Data.Filter.Source "crab"}}selected{{end}}>螃蟹通告</option>
+          <option value="text" {{if eq .Data.Filter.Source "text"}}selected{{end}}>文本导入</option>
+          <option value="link" {{if eq .Data.Filter.Source "link"}}selected{{end}}>链接导入</option>
+        </select>
       </div>
-    </form>
-
-    <div class="card">
-      <div class="table-responsive">
-        <table class="table table-sm table-hover align-middle mb-0">
-          <thead><tr>
-            <th>图片</th><th>供应商</th><th>标题</th><th>地区</th><th>赛道</th><th>粉丝</th><th>预算</th><th>截止</th><th>状态</th><th>采集时间</th><th></th>
-          </tr></thead>
-          <tbody>
-          {{range .Data.Items}}
-            <tr>
-              <td>
-                {{if .Images}}
-                <img src="{{index .Images 0}}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:6px;">
-                {{else}}<span class="text-muted small">-</span>{{end}}
-              </td>
-              <td><span class="badge text-bg-light border">{{sourceLabel .Source}}</span></td>
-              <td class="text-truncate" style="max-width: 320px;">{{.Title}}</td>
-              <td>{{default .City "-"}}</td>
-              <td>{{default .Category "-"}}</td>
-              <td>{{fansText .FansMin .FansMax}}</td>
-              <td class="text-truncate" style="max-width: 220px;">{{default .Budget "-"}}</td>
-              <td>{{default .Deadline "-"}}</td>
-              <td>{{statusLabel .Status}}</td>
-              <td>{{date .CreatedAt}}</td>
-              <td><a class="btn btn-sm btn-outline-primary" href="/admin/announcements/{{hex .ID}}">详情</a></td>
-            </tr>
-          {{else}}
-            <tr><td colspan="11" class="text-center text-muted py-4">没有符合条件的通告</td></tr>
-          {{end}}
-          </tbody>
-        </table>
+      <div class="col-6 col-md-3">
+        <label class="form-label small mb-1">通告名称</label>
+        <input class="form-control form-control-sm" name="keyword" value="{{.Data.Filter.Keyword}}" placeholder="标题/正文/品牌">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1">地区</label>
+        <input class="form-control form-control-sm" name="city" value="{{.Data.Filter.City}}" placeholder="如 上海">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1">赛道</label>
+        <input class="form-control form-control-sm" name="category" value="{{.Data.Filter.Category}}" placeholder="如 母婴">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1">状态</label>
+        <select class="form-select form-select-sm" name="status">
+          <option value="">全部</option>
+          <option value="unregistered" {{if eq .Data.Filter.Status "unregistered"}}selected{{end}}>未报名</option>
+          <option value="registered" {{if eq .Data.Filter.Status "registered"}}selected{{end}}>已报名</option>
+          <option value="completed" {{if eq .Data.Filter.Status "completed"}}selected{{end}}>已完成</option>
+          <option value="removed" {{if eq .Data.Filter.Status "removed"}}selected{{end}}>已移除</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1">归属 openid</label>
+        <input class="form-control form-control-sm" name="owner" value="{{.Data.Filter.Owner}}" placeholder="全部">
+      </div>
+      <div class="col-12 col-md-1 d-flex gap-1">
+        <button class="btn btn-sm btn-primary flex-grow-1">筛选</button>
+        <a class="btn btn-sm btn-outline-secondary" href="/admin/announcements">重置</a>
       </div>
     </div>
-    {{template "partial/pager" .}}
-  </main>
-</div>
+  </form>
+
+  <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+    {{range .Data.Items}}
+    <div class="col">
+      <a class="card announcement-card h-100" href="/admin/announcements/{{hex .ID}}">
+        {{if .Images}}
+        <img class="card-img-top announcement-card__cover" src="{{index .Images 0}}" alt="">
+        {{else}}
+        <div class="announcement-card__cover announcement-card__cover--empty">暂无图片</div>
+        {{end}}
+        <div class="card-body pb-2">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <span class="badge text-bg-light border">{{sourceLabel .Source}}</span>
+            <span class="badge {{statusClass .Status}}">{{statusLabel .Status}}</span>
+          </div>
+          <div class="announcement-card__title fw-semibold">{{.Title}}</div>
+          <div class="small text-muted mt-2">
+            {{if .City}}<span>地区 {{.City}}</span>{{end}}
+            {{if .Category}}<span class="ms-2">赛道 {{.Category}}</span>{{end}}
+          </div>
+          <div class="small mt-2">
+            <span class="text-muted">粉丝</span> {{fansText .FansMin .FansMax}}
+            {{if .Budget}}<span class="ms-3 text-muted">预算</span> <span class="text-truncate">{{.Budget}}</span>{{end}}
+          </div>
+          {{if .Deadline}}<div class="small text-muted mt-1">截止 {{.Deadline}}</div>{{end}}
+        </div>
+        <div class="card-footer bg-white d-flex justify-content-between align-items-center">
+          <span class="small text-muted">{{date .CreatedAt}}</span>
+          <span class="small text-primary">查看详情 ›</span>
+        </div>
+      </a>
+    </div>
+    {{else}}
+    <div class="col-12"><div class="card"><div class="card-body text-center text-muted py-5">没有符合条件的通告</div></div></div>
+    {{end}}
+  </div>
+  {{template "partial/pager" .}}
+</main>
 {{template "partial/foot" .}}
 </body>
 </html>
