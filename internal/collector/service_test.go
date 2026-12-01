@@ -64,6 +64,14 @@ func (f *fakeAnnouncementStore) List(_ context.Context, _ string, _ announcement
 	return nil, 0, nil
 }
 
+func (f *fakeAnnouncementStore) AdminGet(_ context.Context, _ bson.ObjectID) (*announcement.Announcement, error) {
+	return nil, announcement.ErrNotFound
+}
+
+func (f *fakeAnnouncementStore) AdminList(_ context.Context, _ announcement.AdminListQuery) ([]announcement.Announcement, int64, error) {
+	return nil, 0, nil
+}
+
 func (f *fakeAnnouncementStore) AddRegistration(_ context.Context, _ string, _, _ bson.ObjectID, _ time.Time, _ string) error {
 	return nil
 }

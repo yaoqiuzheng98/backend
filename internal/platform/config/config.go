@@ -16,6 +16,7 @@ type Config struct {
 	DeepSeek DeepSeekConfig `toml:"deepseek"`
 	Wechat   WechatConfig   `toml:"wechat"`
 	Crab     CrabConfig     `toml:"crab"`
+	Admin    AdminConfig    `toml:"admin"`
 }
 
 type ServerConfig struct {
@@ -63,10 +64,20 @@ type CrabConfig struct {
 	Token             string `toml:"token"`
 	TimeoutSeconds    int    `toml:"timeout_seconds"`
 	PageSize          int    `toml:"page_size"`
+	MaxPages          int    `toml:"max_pages"`
 	TaskTypes         []int  `toml:"task_types"`
 	Platform          int    `toml:"platform"`
 	Tag               string `toml:"tag"`
 	RequestIntervalMS int    `toml:"request_interval_ms"`
+	Cron              string `toml:"cron"`
+	OwnerOpenID       string `toml:"owner_openid"`
+}
+
+type AdminConfig struct {
+	Username     string `toml:"username"`
+	Password     string `toml:"password"`
+	PasswordHash string `toml:"password_hash"`
+	TTLHours     int    `toml:"ttl_hours"`
 }
 
 func Load(path string) (*Config, error) {
@@ -142,11 +153,20 @@ func (c *Config) applyDefaults() {
 	if c.Crab.PageSize <= 0 {
 		c.Crab.PageSize = 20
 	}
+	if c.Crab.MaxPages <= 0 {
+		c.Crab.MaxPages = 1
+	}
 	if len(c.Crab.TaskTypes) == 0 {
 		c.Crab.TaskTypes = []int{1, 2, 3}
 	}
 	if c.Crab.RequestIntervalMS <= 0 {
 		c.Crab.RequestIntervalMS = 200
+	}
+	if c.Crab.OwnerOpenID == "" {
+		c.Crab.OwnerOpenID = "admin"
+	}
+	if c.Admin.TTLHours <= 0 {
+		c.Admin.TTLHours = 24
 	}
 }
 

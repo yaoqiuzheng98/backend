@@ -58,6 +58,7 @@ type Announcement struct {
 	Product          string                     `bson:"product,omitempty" json:"product,omitempty"`
 	Category         string                     `bson:"category,omitempty" json:"category,omitempty"`
 	Audience         string                     `bson:"audience,omitempty" json:"audience,omitempty"`
+	City             string                     `bson:"city,omitempty" json:"city,omitempty"`
 	CityTier         string                     `bson:"city_tier,omitempty" json:"city_tier,omitempty"`
 	FansMin          int                        `bson:"fans_min,omitempty" json:"fans_min"`
 	FansMax          int                        `bson:"fans_max,omitempty" json:"fans_max"`
@@ -86,6 +87,7 @@ type PublicAnnouncement struct {
 	Product          string                     `json:"product,omitempty"`
 	Category         string                     `json:"category,omitempty"`
 	Audience         string                     `json:"audience,omitempty"`
+	City             string                     `json:"city,omitempty"`
 	CityTier         string                     `json:"city_tier,omitempty"`
 	FansMin          int                        `json:"fans_min"`
 	FansMax          int                        `json:"fans_max"`
@@ -114,6 +116,7 @@ func (a *Announcement) Public() PublicAnnouncement {
 		Product:          a.Product,
 		Category:         a.Category,
 		Audience:         a.Audience,
+		City:             a.City,
 		CityTier:         a.CityTier,
 		FansMin:          a.FansMin,
 		FansMax:          a.FansMax,
@@ -152,6 +155,7 @@ type CollectedInput struct {
 	Product       string
 	Category      string
 	Audience      string
+	City          string
 	CityTier      string
 	FansMin       int
 	FansMax       int
@@ -168,6 +172,18 @@ type CollectedInput struct {
 type ListQuery struct {
 	Keyword  string
 	Status   string
+	Page     int
+	PageSize int
+}
+
+// AdminListQuery 是后台全量列表查询，不按 owner 强制隔离。
+type AdminListQuery struct {
+	Source   string
+	Keyword  string
+	City     string
+	Category string
+	Status   string
+	Owner    string
 	Page     int
 	PageSize int
 }

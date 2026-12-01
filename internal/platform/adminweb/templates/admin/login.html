@@ -1,0 +1,37 @@
+{{define "admin/login"}}
+<!doctype html>
+<html lang="zh-CN">
+{{template "partial/head" .}}
+<body class="bg-light">
+<main class="container py-5" style="max-width: 420px;">
+  <div class="text-center mb-4">
+    <h3 class="mb-1">assistant 后台</h3>
+    <div class="text-muted small">通告采集与内容管理</div>
+  </div>
+  {{template "partial/flash" .}}
+  <div class="card">
+    <div class="card-body p-4">
+      {{if not .Data.Configured}}
+      <div class="alert alert-warning small">后台账号未配置，请先在 config.toml 的 [admin] 中设置 username 和 password。</div>
+      {{else}}
+      <form method="post" action="/admin/login">
+        <input type="hidden" name="next" value="{{.Data.Next}}">
+        <div class="mb-3">
+          <label class="form-label">账号</label>
+          <input class="form-control" name="username" autocomplete="username" required autofocus>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">密码</label>
+          <input class="form-control" type="password" name="password" autocomplete="current-password" required>
+        </div>
+        {{if .Data.Err}}<div class="alert alert-danger py-2 small">{{.Data.Err}}</div>{{end}}
+        <button class="btn btn-primary w-100">登录</button>
+      </form>
+      {{end}}
+    </div>
+  </div>
+</main>
+{{template "partial/foot" .}}
+</body>
+</html>
+{{end}}

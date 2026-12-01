@@ -22,6 +22,7 @@ type Draft struct {
 	Product       string
 	Category      string
 	Audience      string
+	City          string
 	CityTier      string
 	FansMin       int
 	FansMax       int

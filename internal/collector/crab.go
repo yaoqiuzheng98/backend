@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -38,6 +39,10 @@ type CrabProvider struct {
 	platform        int
 	tag             string
 	requestInterval time.Duration
+
+	locationsMu     sync.Mutex
+	locationsLoaded bool
+	locations       map[int]string
 }
 
 func NewCrabProvider(opts CrabOptions) *CrabProvider {
@@ -70,6 +75,32 @@ func NewCrabProvider(opts CrabOptions) *CrabProvider {
 
 func (p *CrabProvider) Name() string {
 	return crabName
+}
+
+func (p *CrabProvider) UpdateOptions(opts CrabOptions) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	pageSize := opts.PageSize
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	if pageSize > 50 {
+		pageSize = 50
+	}
+	taskTypes := opts.TaskTypes
+	if len(taskTypes) == 0 {
+		taskTypes = []int{1, 2, 3}
+	}
+	p.baseURL = strings.TrimRight(strings.TrimSpace(opts.BaseURL), "/")
+	p.token = strings.TrimSpace(opts.Token)
+	p.client = &http.Client{Timeout: timeout}
+	p.pageSize = pageSize
+	p.taskTypes = taskTypes
+	p.platform = opts.Platform
+	p.tag = strings.TrimSpace(opts.Tag)
+	p.requestInterval = opts.RequestInterval
 }
 
 func (p *CrabProvider) FetchPage(ctx context.Context, req PageRequest) (Page, error) {
@@ -116,7 +147,7 @@ func (p *CrabProvider) FetchPage(ctx context.Context, req PageRequest) (Page, er
 		if !p.matchesTag(task) {
 			continue
 		}
-		items = append(items, mapCrabTask(task, true))
+		items = append(items, p.mapTask(ctx, task, true))
 	}
 
 	nextIndex := startIndex + len(resp.Data)
@@ -136,16 +167,6 @@ func (p *CrabProvider) FetchDetail(ctx context.Context, externalID string) (Draf
 	if externalID == "" {
 		return Draft{}, fmt.Errorf("crab detail: empty external id")
 	}
-	if p.requestInterval > 0 {
-		timer := time.NewTimer(p.requestInterval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return Draft{}, ctx.Err()
-		case <-timer.C:
-		}
-	}
-
 	var resp crabDetailResponse
 	path := "/task/" + url.PathEscape(externalID)
 	// 复用小程序「复制通告」的 source，避免把采集行为记成用户浏览。
@@ -158,7 +179,7 @@ func (p *CrabProvider) FetchDetail(ctx context.Context, externalID string) (Draf
 	if !validCrabTask(resp.Data) {
 		return Draft{}, fmt.Errorf("crab detail: task is not available")
 	}
-	return mapCrabTask(resp.Data, false), nil
+	return p.mapTask(ctx, resp.Data, false), nil
 }
 
 func (p *CrabProvider) filterPairs(filters map[string][]string) []queryPair {
@@ -216,6 +237,9 @@ func (p *CrabProvider) matchesTag(task crabTask) bool {
 }
 
 func (p *CrabProvider) getJSON(ctx context.Context, path string, pairs []queryPair, out any) error {
+	if err := p.wait(ctx); err != nil {
+		return err
+	}
 	target := buildSignedURL(p.baseURL, path, pairs, p.token)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -268,6 +292,7 @@ type crabMeta struct {
 
 type crabTask struct {
 	ID                string   `json:"id"`
+	Location          []int    `json:"location"`
 	Title             string   `json:"title"`
 	Brand             string   `json:"brand"`
 	Content           string   `json:"content"`
@@ -311,7 +336,7 @@ func validCrabTask(task crabTask) bool {
 	return !task.IsClosed && !task.IsBanned && task.Removed == 0
 }
 
-func mapCrabTask(task crabTask, needsDetail bool) Draft {
+func (p *CrabProvider) mapTask(ctx context.Context, task crabTask, needsDetail bool) Draft {
 	content := strings.TrimSpace(task.Content)
 	if content == "" && !needsDetail {
 		content = buildCrabContent(task)
@@ -333,6 +358,7 @@ func mapCrabTask(task crabTask, needsDetail bool) Draft {
 		Brand:         strings.TrimSpace(task.Brand),
 		Product:       crabProductName(task.Product),
 		Category:      strings.Join(nonEmptyStrings(task.KolDomains), "/"),
+		City:          p.cityFor(ctx, task.Location),
 		FansMin:       task.FansThreshold,
 		FansMax:       task.MaxFans,
 		ContentFormat: crabCreativeType(task.CreativeType),
@@ -343,6 +369,75 @@ func mapCrabTask(task crabTask, needsDetail bool) Draft {
 		PublishedAt:   publishedAt,
 		NeedsDetail:   needsDetail,
 	}
+}
+
+func (p *CrabProvider) wait(ctx context.Context) error {
+	if p.requestInterval <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(p.requestInterval)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (p *CrabProvider) ensureLocations(ctx context.Context) error {
+	p.locationsMu.Lock()
+	defer p.locationsMu.Unlock()
+	if p.locationsLoaded {
+		return nil
+	}
+	var resp crabLocationsResponse
+	if err := p.getJSON(ctx, "/task/locations", nil, &resp); err != nil {
+		return err
+	}
+	if resp.Code != 0 {
+		return fmt.Errorf("crab locations code=%d msg=%s", resp.Code, resp.Msg)
+	}
+	locations := make(map[int]string, len(resp.Data))
+	for _, location := range resp.Data {
+		if location.ID > 0 && strings.TrimSpace(location.Name) != "" {
+			locations[location.ID] = strings.TrimSpace(location.Name)
+		}
+	}
+	p.locations = locations
+	p.locationsLoaded = true
+	return nil
+}
+
+func (p *CrabProvider) cityFor(ctx context.Context, ids []int) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	if err := p.ensureLocations(ctx); err != nil {
+		// 城市映射失败不影响通告入库，未知 ID 先保留数字。
+		p.locations = nil
+	}
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if name := p.locations[id]; name != "" {
+			names = append(names, name)
+		} else {
+			names = append(names, strconv.Itoa(id))
+		}
+	}
+	return strings.Join(dedupeStrings(names), "/")
+}
+
+type crabLocation struct {
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	ParentID int    `json:"parent_id"`
+}
+
+type crabLocationsResponse struct {
+	Code int            `json:"code"`
+	Msg  string         `json:"msg"`
+	Data []crabLocation `json:"data"`
 }
 
 func buildCrabContent(task crabTask) string {

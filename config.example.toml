@@ -43,8 +43,21 @@ base_url = "https://api.crabindex.com/v3"
 token = ""
 timeout_seconds = 15
 page_size = 20
+max_pages = 1
 task_types = [1, 2, 3]
 # platform 1=小红书；tag 为空表示不筛选标签
 platform = 1
 tag = "探店"
 request_interval_ms = 200
+# 5 段 crontab：分 时 日 月 周；空字符串表示只手动触发
+cron = "0 9 * * *"
+# 采集结果归属的用户 openid；后台列表不受此限制
+owner_openid = "admin"
+
+
+[admin]
+# 后台登录账号；生产建议只配置 password_hash（bcrypt），不要提交明文密码
+username = "admin"
+password = ""
+password_hash = ""
+ttl_hours = 24

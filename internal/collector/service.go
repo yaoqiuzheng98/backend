@@ -52,6 +52,15 @@ func NewService(announcements *announcement.Service) *Service {
 	}
 }
 
+// ConfigureCrab 更新螃蟹通告采集参数；与 Collect 共用锁，避免运行中改配置。
+func (s *Service) ConfigureCrab(opts CrabOptions) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if provider, ok := s.providers[CrabProviderName].(*CrabProvider); ok {
+		provider.UpdateOptions(opts)
+	}
+}
+
 func (s *Service) Register(provider Provider) {
 	if provider == nil || strings.TrimSpace(provider.Name()) == "" {
 		return
@@ -201,6 +210,7 @@ func toCollectedInput(source string, draft Draft) announcement.CollectedInput {
 		Product:       draft.Product,
 		Category:      draft.Category,
 		Audience:      draft.Audience,
+		City:          draft.City,
 		CityTier:      draft.CityTier,
 		FansMin:       draft.FansMin,
 		FansMax:       draft.FansMax,

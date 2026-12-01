@@ -1,0 +1,15 @@
+{{define "partial/nav"}}
+<nav class="sidebar p-2 d-flex flex-column">
+  <a class="fs-5 fw-bold text-white px-2 py-2 mb-1" href="/admin/collectors">assistant 后台</a>
+  <div class="group">采集</div>
+  <a href="/admin/collectors" {{if eq .Path "/admin/collectors"}}class="active"{{end}}>采集任务</a>
+  <a href="/admin/announcements" {{if eq .Path "/admin/announcements"}}class="active"{{end}}>通告列表</a>
+  <div class="mt-auto pt-3 border-top border-light border-opacity-25">
+    <div class="text-white-50 small px-2 mb-2">{{.Admin}}</div>
+    <form method="post" action="/admin/logout" class="m-0" onsubmit="return confirm('确认退出登录？')">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      <button class="btn btn-sm btn-outline-light w-100">退出登录</button>
+    </form>
+  </div>
+</nav>
+{{end}}

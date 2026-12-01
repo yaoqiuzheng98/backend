@@ -19,6 +19,8 @@ type Store interface {
 	ExistingExternalIDs(ctx context.Context, owner, source string, ids []string) (map[string]bool, error)
 	Get(ctx context.Context, owner string, id bson.ObjectID) (*Announcement, error)
 	List(ctx context.Context, owner string, query ListQuery) ([]Announcement, int64, error)
+	AdminGet(ctx context.Context, id bson.ObjectID) (*Announcement, error)
+	AdminList(ctx context.Context, query AdminListQuery) ([]Announcement, int64, error)
 	AddRegistration(ctx context.Context, owner string, announcementID, accountID bson.ObjectID, scheduledAt time.Time, address string) error
 	Remove(ctx context.Context, owner string, id bson.ObjectID) error
 	Complete(ctx context.Context, owner string, id bson.ObjectID) error
@@ -41,6 +43,77 @@ func (s *MongoStore) Insert(ctx context.Context, item *Announcement) error {
 		return fmt.Errorf("insert announcement: %w", err)
 	}
 	return nil
+}
+
+// AdminGet 后台按 ID 读取通告，不限制 owner。
+func (s *MongoStore) AdminGet(ctx context.Context, id bson.ObjectID) (*Announcement, error) {
+	var item Announcement
+	err := s.collection.FindOne(ctx, bson.M{"_id": id}).Decode(&item)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("admin get announcement: %w", err)
+	}
+	return &item, nil
+}
+
+// AdminList 后台全量列表，支持供应商/标题/地区/赛道/状态/归属用户筛选。
+func (s *MongoStore) AdminList(ctx context.Context, query AdminListQuery) ([]Announcement, int64, error) {
+	if query.Page < 1 {
+		query.Page = 1
+	}
+	if query.PageSize < 1 {
+		query.PageSize = 20
+	}
+	if query.PageSize > 100 {
+		query.PageSize = 100
+	}
+	filter := bson.M{}
+	if source := strings.TrimSpace(query.Source); source != "" {
+		filter["source"] = source
+	}
+	if owner := strings.TrimSpace(query.Owner); owner != "" {
+		filter["owner_openid"] = owner
+	}
+	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
+		pattern := bson.M{"$regex": regexp.QuoteMeta(keyword), "$options": "i"}
+		filter["$or"] = []bson.M{{"title": pattern}, {"content": pattern}, {"brand": pattern}}
+	}
+	if city := strings.TrimSpace(query.City); city != "" {
+		filter["city"] = bson.M{"$regex": regexp.QuoteMeta(city), "$options": "i"}
+	}
+	if category := strings.TrimSpace(query.Category); category != "" {
+		filter["category"] = bson.M{"$regex": regexp.QuoteMeta(category), "$options": "i"}
+	}
+	switch query.Status {
+	case StatusUnregistered:
+		filter["status"] = bson.M{"$in": []interface{}{StatusUnregistered, "active", "", nil}}
+	case StatusRegistered, StatusCompleted, StatusRemoved:
+		filter["status"] = query.Status
+	}
+
+	total, err := s.collection.CountDocuments(ctx, filter)
+	if err != nil {
+		return nil, 0, fmt.Errorf("admin count announcements: %w", err)
+	}
+	if total == 0 {
+		return []Announcement{}, 0, nil
+	}
+	opts := options.Find().
+		SetSort(bson.D{{Key: "created_at", Value: -1}}).
+		SetSkip(int64((query.Page - 1) * query.PageSize)).
+		SetLimit(int64(query.PageSize))
+	cursor, err := s.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, 0, fmt.Errorf("admin find announcements: %w", err)
+	}
+	defer cursor.Close(ctx)
+	items := make([]Announcement, 0, query.PageSize)
+	if err := cursor.All(ctx, &items); err != nil {
+		return nil, 0, fmt.Errorf("admin decode announcements: %w", err)
+	}
+	return items, total, nil
 }
 
 // UpsertCollected 以 owner + source + external_id 幂等写入采集通告。
@@ -66,6 +139,7 @@ func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *An
 			"product":           item.Product,
 			"category":          item.Category,
 			"audience":          item.Audience,
+			"city":              item.City,
 			"city_tier":         item.CityTier,
 			"fans_min":          item.FansMin,
 			"fans_max":          item.FansMax,

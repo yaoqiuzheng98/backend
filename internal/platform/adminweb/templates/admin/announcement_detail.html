@@ -1,0 +1,95 @@
+{{define "admin/announcement_detail"}}
+<!doctype html>
+<html lang="zh-CN">
+{{template "partial/head" .}}
+<body>
+<div class="d-flex flex-column flex-md-row">
+  {{template "partial/nav" .}}
+  <main class="main flex-grow-1 p-3 p-md-4">
+    {{template "partial/flash" .}}
+    {{$item := .Data.Item}}
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <a class="text-decoration-none small" href="/admin/announcements">← 返回通告列表</a>
+        <h4 class="m-0 mt-1">{{$item.Title}}</h4>
+      </div>
+      <a class="btn btn-sm btn-outline-primary" href="/admin/announcements/{{hex $item.ID}}">刷新</a>
+    </div>
+
+    <div class="row g-3">
+      <div class="col-12 col-lg-8">
+        <div class="card">
+          <div class="card-header fw-semibold">通告内容</div>
+          <div class="card-body content-pre">{{$item.Content}}</div>
+        </div>
+        <div class="card mt-3">
+          <div class="card-header fw-semibold">报名记录</div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-sm mb-0">
+                <thead><tr><th>账号 ID</th><th>预约时间</th><th>地址</th><th>报名时间</th></tr></thead>
+                <tbody>
+                {{range $item.Registrations}}
+                  <tr>
+                    <td class="font-monospace small">{{hex .AccountID}}</td>
+                    <td>{{date .ScheduledAt}}</td>
+                    <td>{{.Address}}</td>
+                    <td>{{date .RegisteredAt}}</td>
+                  </tr>
+                {{else}}
+                  <tr><td colspan="4" class="text-center text-muted py-3">暂无报名</td></tr>
+                {{end}}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-12 col-lg-4">
+        <div class="card">
+          <div class="card-header fw-semibold">基础信息</div>
+          <div class="card-body">
+            <dl class="row small mb-0">
+              <dt class="col-5">供应商</dt><dd class="col-7">{{sourceLabel $item.Source}}</dd>
+              <dt class="col-5">状态</dt><dd class="col-7">{{statusLabel $item.Status}}</dd>
+              <dt class="col-5">品牌</dt><dd class="col-7">{{default $item.Brand "-"}}</dd>
+              <dt class="col-5">产品</dt><dd class="col-7">{{default $item.Product "-"}}</dd>
+              <dt class="col-5">赛道</dt><dd class="col-7">{{default $item.Category "-"}}</dd>
+              <dt class="col-5">受众</dt><dd class="col-7">{{default $item.Audience "-"}}</dd>
+              <dt class="col-5">地区</dt><dd class="col-7">{{default $item.City "-"}}</dd>
+              <dt class="col-5">城市等级</dt><dd class="col-7">{{default $item.CityTier "-"}}</dd>
+              <dt class="col-5">粉丝</dt><dd class="col-7">{{fansText $item.FansMin $item.FansMax}}</dd>
+              <dt class="col-5">内容形式</dt><dd class="col-7">{{default $item.ContentFormat "-"}}</dd>
+              <dt class="col-5">预算</dt><dd class="col-7">{{default $item.Budget "-"}}</dd>
+              <dt class="col-5">截止时间</dt><dd class="col-7">{{default $item.Deadline "-"}}</dd>
+              <dt class="col-5">联系方式</dt><dd class="col-7">{{default $item.Contact "-"}}</dd>
+              <dt class="col-5">外部 ID</dt><dd class="col-7 font-monospace small">{{default $item.ExternalID "-"}}</dd>
+              <dt class="col-5">归属 openid</dt><dd class="col-7 font-monospace small">{{default $item.OwnerOpenID "-"}}</dd>
+            </dl>
+          </div>
+        </div>
+
+        <div class="card mt-3">
+          <div class="card-header fw-semibold">标签与时间</div>
+          <div class="card-body">
+            <div class="mb-2">
+              {{range $item.Tags}}<span class="badge text-bg-light border me-1 mb-1">{{.}}</span>{{else}}<span class="text-muted small">无</span>{{end}}
+            </div>
+            <dl class="row small mb-0">
+              <dt class="col-5">摘要</dt><dd class="col-7">{{default $item.Summary "-"}}</dd>
+              <dt class="col-5">抽取状态</dt><dd class="col-7">{{$item.ExtractionStatus}}</dd>
+              <dt class="col-5">创建时间</dt><dd class="col-7">{{date $item.CreatedAt}}</dd>
+              <dt class="col-5">更新时间</dt><dd class="col-7">{{date $item.UpdatedAt}}</dd>
+              <dt class="col-5">链接</dt><dd class="col-7 text-break">{{if $item.Link}}<a href="{{$item.Link}}" target="_blank" rel="noopener">{{$item.Link}}</a>{{else}}-{{end}}</dd>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+{{template "partial/foot" .}}
+</body>
+</html>
+{{end}}

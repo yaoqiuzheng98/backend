@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -15,6 +16,9 @@ import (
 	"xhs-pool/internal/announcement"
 	"xhs-pool/internal/auth"
 	"xhs-pool/internal/collector"
+	"xhs-pool/internal/platform/admin"
+	"xhs-pool/internal/platform/adminauth"
+	"xhs-pool/internal/platform/adminweb"
 	"xhs-pool/internal/platform/config"
 	"xhs-pool/internal/platform/db"
 	"xhs-pool/internal/platform/deepseek"
@@ -32,6 +36,7 @@ func main() {
 		log.Fatalf("[xhs-pool] %v", err)
 	}
 
+	ctx := context.Background()
 	connectCtx, cancelConnect := context.WithTimeout(
 		context.Background(),
 		time.Duration(cfg.Mongo.ConnectTimeoutSeconds)*time.Second,
@@ -66,21 +71,67 @@ func main() {
 	announcementService := announcement.NewService(announcement.NewMongoStore(store.Database), extractor)
 	scheduleService := schedule.NewService(announcementService, accountService)
 
+	taskStore := collector.NewTaskStore(store.Database)
+	if err := taskStore.EnsureIndexes(ctx); err != nil {
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+	collectorTask, err := taskStore.Get(ctx, collector.CrabProviderName)
+	if errors.Is(err, collector.ErrTaskNotFound) {
+		collectorTask = &collector.Task{
+			Provider:          collector.CrabProviderName,
+			Name:              "螃蟹通告",
+			Enabled:           cfg.Crab.Enabled && strings.TrimSpace(cfg.Crab.Token) != "",
+			Cron:              cfg.Crab.Cron,
+			OwnerOpenID:       cfg.Crab.OwnerOpenID,
+			RequestIntervalMS: cfg.Crab.RequestIntervalMS,
+			PageSize:          cfg.Crab.PageSize,
+			MaxPages:          cfg.Crab.MaxPages,
+			Platform:          cfg.Crab.Platform,
+			Tag:               cfg.Crab.Tag,
+			TaskTypes:         cfg.Crab.TaskTypes,
+		}
+		if err := taskStore.Save(ctx, collectorTask); err != nil {
+			log.Fatalf("[xhs-pool] %v", err)
+		}
+	} else if err != nil {
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+
 	collectorService := collector.NewService(announcementService)
-	if cfg.Crab.Enabled {
+	if strings.TrimSpace(cfg.Crab.Token) != "" {
 		collectorService.Register(collector.NewCrabProvider(collector.CrabOptions{
 			BaseURL:         cfg.Crab.BaseURL,
 			Token:           cfg.Crab.Token,
 			Timeout:         time.Duration(cfg.Crab.TimeoutSeconds) * time.Second,
-			PageSize:        cfg.Crab.PageSize,
-			TaskTypes:       cfg.Crab.TaskTypes,
-			Platform:        cfg.Crab.Platform,
-			Tag:             cfg.Crab.Tag,
-			RequestInterval: time.Duration(cfg.Crab.RequestIntervalMS) * time.Millisecond,
+			PageSize:        collectorTask.PageSize,
+			TaskTypes:       collectorTask.TaskTypes,
+			Platform:        collectorTask.Platform,
+			Tag:             collectorTask.Tag,
+			RequestInterval: time.Duration(collectorTask.RequestIntervalMS) * time.Millisecond,
 		}))
 	}
 
+	scheduler := collector.NewScheduler(taskStore, collectorService)
+	if err := scheduler.Start(ctx); err != nil {
+		log.Fatalf("[xhs-pool] start collector scheduler: %v", err)
+	}
+	defer scheduler.Stop()
+
+	adminTpl, err := adminweb.Build()
+	if err != nil {
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+	adminSessions := adminauth.New(cfg.Admin)
+	adminHandler := admin.New(cfg, adminSessions, taskStore, scheduler, collectorService, announcementService, adminTpl)
+
 	handler := httpserver.New(cfg, store, authService, accountService, accountSync, announcementService, scheduleService, collectorService)
+	handler.SetHTMLTemplate(adminTpl)
+	adminHandler.Register(handler.Group("/admin"))
+	if staticFS, staticErr := adminweb.StaticFS(); staticErr == nil {
+		handler.StaticFS("/admin/static", staticFS)
+	} else {
+		log.Printf("[xhs-pool] admin static assets: %v", staticErr)
+	}
 	httpServer := &http.Server{
 		Addr:              cfg.Server.Addr,
 		Handler:           handler,

@@ -85,6 +85,20 @@ func (f *fakeStore) List(_ context.Context, _ string, _ ListQuery) ([]Announceme
 	return f.list, int64(len(f.list)), nil
 }
 
+func (f *fakeStore) AdminGet(_ context.Context, id bson.ObjectID) (*Announcement, error) {
+	if f.item == nil || f.item.ID != id {
+		return nil, ErrNotFound
+	}
+	return f.item, nil
+}
+
+func (f *fakeStore) AdminList(_ context.Context, _ AdminListQuery) ([]Announcement, int64, error) {
+	if f.listErr != nil {
+		return nil, 0, f.listErr
+	}
+	return f.list, int64(len(f.list)), nil
+}
+
 func (f *fakeStore) AddRegistration(_ context.Context, _ string, announcementID, accountID bson.ObjectID, scheduledAt time.Time, address string) error {
 	if f.getErr != nil {
 		return f.getErr

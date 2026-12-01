@@ -183,6 +183,7 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 		Product:          truncateRunes(strings.TrimSpace(input.Product), 100),
 		Category:         truncateRunes(strings.TrimSpace(input.Category), 30),
 		Audience:         truncateRunes(strings.TrimSpace(input.Audience), 30),
+		City:             truncateRunes(strings.TrimSpace(input.City), 60),
 		CityTier:         truncateRunes(strings.TrimSpace(input.CityTier), 30),
 		FansMin:          nonNegative(input.FansMin),
 		FansMax:          nonNegative(input.FansMax),
@@ -205,6 +206,41 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return s.store.UpsertCollected(queryCtx, owner, item)
+}
+
+// AdminList 返回后台通告列表，不强制按 owner 过滤。
+func (s *Service) AdminList(ctx context.Context, query AdminListQuery) (ListResult, error) {
+	if query.Page < 1 {
+		query.Page = 1
+	}
+	if query.PageSize < 1 {
+		query.PageSize = 20
+	}
+	if query.PageSize > 100 {
+		query.PageSize = 100
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	items, total, err := s.store.AdminList(queryCtx, query)
+	if err != nil {
+		return ListResult{}, err
+	}
+	public := make([]PublicAnnouncement, 0, len(items))
+	for i := range items {
+		public = append(public, items[i].Public())
+	}
+	return ListResult{Items: public, Total: total, Page: query.Page, PageSize: query.PageSize}, nil
+}
+
+// AdminGet 返回后台通告详情，包含 owner 和报名记录。
+func (s *Service) AdminGet(ctx context.Context, id string) (*Announcement, error) {
+	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(id))
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return s.store.AdminGet(queryCtx, objectID)
 }
 
 func (s *Service) Get(ctx context.Context, owner, id string) (PublicAnnouncement, error) {
