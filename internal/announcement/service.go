@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -488,6 +489,23 @@ func (s *Service) normalizeAnnouncement(ctx context.Context, item *Announcement)
 	}
 	item.CityTier = truncateRunes(tier, 60)
 	item.ContentFormat = truncateRunes(s.normalizer.ContentFormat(ctx, item.ContentFormat), 60)
+	item.Tags = s.normalizeTags(ctx, item.Tags)
+}
+
+func (s *Service) normalizeTags(ctx context.Context, tags []string) []string {
+	if s.normalizer == nil || len(tags) == 0 {
+		return tags
+	}
+	out := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		// 标签里经常混入城市和供应商原始赛道，用赛道字典清洗一遍。
+		value := s.normalizer.Category(ctx, tag)
+		if value == "" {
+			continue
+		}
+		out = append(out, value)
+	}
+	return sanitizeTags(out)
 }
 
 func (s *Service) normalizedFields(ctx context.Context, item *Announcement) bson.M {
@@ -511,6 +529,9 @@ func (s *Service) normalizedFields(ctx context.Context, item *Announcement) bson
 	}
 	set("city_tier", item.CityTier, tier, 60)
 	set("content_format", item.ContentFormat, s.normalizer.ContentFormat(ctx, item.ContentFormat), 60)
+	if tags := s.normalizeTags(ctx, item.Tags); !slices.Equal(tags, item.Tags) {
+		fields["tags"] = tags
+	}
 	return fields
 }
 

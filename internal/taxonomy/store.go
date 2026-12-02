@@ -77,6 +77,17 @@ func (s *MongoStore) Seed(ctx context.Context, entries []Entry) error {
 			}
 			return fmt.Errorf("seed taxonomy %s/%s: %w", entry.Kind, entry.Code, err)
 		}
+		// 未被后台编辑过的内置项同步别名，方便版本升级后补充供应商写法。
+		if _, err := s.collection.UpdateOne(ctx,
+			bson.M{"kind": entry.Kind, "code": entry.Code, "source": SourceSeed},
+			bson.M{"$set": bson.M{
+				"aliases":    entry.Aliases,
+				"city_tier":  entry.CityTier,
+				"updated_at": now,
+			}},
+		); err != nil {
+			return fmt.Errorf("update seed taxonomy %s/%s: %w", entry.Kind, entry.Code, err)
+		}
 	}
 	return nil
 }

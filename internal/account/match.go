@@ -14,6 +14,10 @@ func normalizeMatchAudience(value string) string {
 		if strings.Contains(part, "不限") {
 			return ""
 		}
+		if strings.Contains(part, "泛人群") || strings.Contains(part, "大众") ||
+			strings.Contains(part, "全年龄") || strings.Contains(part, "全人群") {
+			continue
+		}
 		switch {
 		case strings.Contains(part, "女"):
 			part = "女性向"
@@ -49,6 +53,10 @@ func normalizeMatchCityTier(value string) string {
 	for _, part := range parts {
 		if strings.Contains(part, "不限") {
 			return ""
+		}
+		if strings.Contains(part, "泛人群") || strings.Contains(part, "大众") ||
+			strings.Contains(part, "全年龄") || strings.Contains(part, "全人群") {
+			continue
 		}
 		switch {
 		case strings.Contains(part, "新一线"):

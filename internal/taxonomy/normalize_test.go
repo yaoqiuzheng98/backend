@@ -101,7 +101,7 @@ func TestNormalizeRegionAndTier(t *testing.T) {
 		{"杭州市", "杭州", TierNewFirst},
 		{"全国", "全国", TierUnlimited},
 		{"一线/新一线", "一线/新一线", TierFirst + "/" + TierNewFirst},
-		{"北京/上海/南京/苏州/杭州/宁波/广州/深圳/海北", "北京/上海/南京/苏州/杭州/宁波/广州/深圳/海北", TierFirst + "/" + TierNewFirst},
+		{"北京/上海/南京/苏州/杭州/宁波/广州/深圳/海北", "北京/上海/南京/苏州/杭州/宁波/广州/深圳/海北", TierFirst + "/" + TierNewFirst + "/" + TierThird},
 		{"完全未知城市", "完全未知城市", ""},
 	}
 	for _, tc := range cases {

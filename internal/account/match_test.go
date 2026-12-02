@@ -19,6 +19,9 @@ func TestNormalizeMatchCriteria(t *testing.T) {
 		{name: "female", audience: "女性", city: "一线", wantAud: "女性向", wantCity: "一线城市"},
 		{name: "male", audience: "男性向", city: "新一线城市", wantAud: "男性向", wantCity: "新一线城市"},
 		{name: "combined", audience: "", city: "一线/新一线", wantAud: "", wantCity: "一线城市/新一线城市"},
+		{name: "general", audience: "泛人群", city: "", wantAud: "", wantCity: ""},
+		{name: "general-family", audience: "泛人群/亲子", city: "", wantAud: "亲子", wantCity: ""},
+		{name: "multi-audience", audience: "女性向/亲子", city: "", wantAud: "女性向/亲子", wantCity: ""},
 		{name: "lower", audience: "", city: "三线及以下", wantAud: "", wantCity: "三线及以下"},
 	}
 

@@ -36,10 +36,14 @@ func (fakeNormalizer) Brand(_ context.Context, raw string) string {
 }
 
 func (fakeNormalizer) Category(_ context.Context, raw string) string {
-	if raw == "足球垂类" {
+	switch raw {
+	case "足球垂类":
 		return "足球"
+	case "上海市":
+		return ""
+	default:
+		return raw
 	}
-	return raw
 }
 
 func (fakeNormalizer) Audience(_ context.Context, raw string) string {
@@ -294,6 +298,7 @@ func TestImportAppliesNormalizer(t *testing.T) {
 		CityTier:      "一线",
 		ContentFormat: "短视频",
 		Brand:         "costco",
+		Tags:          deepseek.StringList{"足球垂类", "上海市", "小红书"},
 	}}
 	service := newTestService(store, extractor, nil)
 	service.SetNormalizer(fakeNormalizer{})
@@ -310,6 +315,9 @@ func TestImportAppliesNormalizer(t *testing.T) {
 	}
 	if store.inserted.ContentFormat != "视频" || store.inserted.Brand != "开市客" {
 		t.Fatalf("format/brand = %s/%s", store.inserted.ContentFormat, store.inserted.Brand)
+	}
+	if len(store.inserted.Tags) != 2 || store.inserted.Tags[0] != "足球" || store.inserted.Tags[1] != "小红书" {
+		t.Fatalf("tags = %v", store.inserted.Tags)
 	}
 }
 

@@ -34,6 +34,14 @@ func DefaultNames(kind string) []string {
 	return names
 }
 
+func addAliases(entries []Entry, aliases map[string][]string) {
+	for i := range entries {
+		if values, ok := aliases[entries[i].Code]; ok {
+			entries[i].Aliases = append(entries[i].Aliases, values...)
+		}
+	}
+}
+
 func cityTierSeeds() []Entry {
 	return []Entry{
 		{Kind: KindCityTier, Code: "tier1", Name: TierFirst, Aliases: []string{"一线", "1线"}},
@@ -144,6 +152,7 @@ func regionSeeds() []Entry {
 
 		region("urumqi", "乌鲁木齐", TierThird, "乌鲁木齐市"),
 		region("xining", "西宁", TierThird, "西宁市"),
+		region("haibei", "海北", TierThird, "海北州", "海北藏族自治州"),
 		region("yinchuan", "银川", TierThird, "银川市"),
 		region("hohhot", "呼和浩特", TierThird, "呼和浩特市"),
 		region("lhasa", "拉萨", TierThird, "拉萨市"),
@@ -199,7 +208,7 @@ func category(code, name string, aliases ...string) Entry {
 }
 
 func categorySeeds() []Entry {
-	return []Entry{
+	entries := []Entry{
 		category("food", "美食", "餐饮", "食品", "烹饪", "做饭", "烘焙", "咖啡", "零食", "餐厅", "美食博主", "美食探店", "吃货", "美食测评"),
 		category("visit_shop", "探店", "门店探店", "探店打卡", "探店博主", "探店达人", "线下探店", "打卡", "visit_shop", "到店体验"),
 		category("beauty_value", "颜值", "颜值博主", "颜值达人", "颜值类", "高颜值", "美女", "帅哥"),
@@ -243,6 +252,51 @@ func categorySeeds() []Entry {
 		category("trendy_toy", "潮玩", "手办", "盲盒", "潮玩类"),
 		category("other", "其他", "其它", "未知", "无", "其他类"),
 	}
+	addAliases(entries, map[string][]string{
+		"food":          {"food", "cooking"},
+		"visit_shop":    {"visit_shop", "store", "visit"},
+		"beauty_value":  {"beauty value"},
+		"makeup":        {"beauty", "makeup"},
+		"skincare":      {"skincare"},
+		"outfit":        {"outfit"},
+		"fashion":       {"fashion"},
+		"home":          {"home", "decor"},
+		"tech":          {"tech", "technology"},
+		"maternal":      {"motherhood", "baby", "maternal"},
+		"parenting":     {"parenting"},
+		"family":        {"family"},
+		"travel":        {"travel", "tourism"},
+		"fitness":       {"fitness", "workout"},
+		"sports":        {"sports"},
+		"football":      {"football", "soccer"},
+		"basketball":    {"basketball"},
+		"family_sports": {"family sports"},
+		"outdoor":       {"outdoor", "camping"},
+		"auto":          {"auto", "car"},
+		"pet":           {"pet"},
+		"game":          {"game", "gaming"},
+		"movie":         {"movie", "film"},
+		"music":         {"music"},
+		"dance":         {"dance"},
+		"photography":   {"photography"},
+		"emotion":       {"emotion", "relationship"},
+		"workplace":     {"workplace", "office"},
+		"finance":       {"finance"},
+		"education":     {"education", "study"},
+		"campus":        {"campus", "student"},
+		"life":          {"life", "lifestyle"},
+		"entertainment": {"entertainment"},
+		"anime":         {"anime", "acg"},
+		"art":           {"art"},
+		"design":        {"design"},
+		"wedding":       {"wedding"},
+		"health":        {"health"},
+		"agriculture":   {"agriculture", "rural"},
+		"handmade":      {"handmade", "diy"},
+		"trendy_toy":    {"trendy", "toy"},
+		"other":         {"other"},
+	})
+	return entries
 }
 
 func audience(code, name string, aliases ...string) Entry {
@@ -250,7 +304,7 @@ func audience(code, name string, aliases ...string) Entry {
 }
 
 func audienceSeeds() []Entry {
-	return []Entry{
+	entries := []Entry{
 		audience("female", "女性向", "女性", "女生", "女粉", "女性用户", "女性群体", "女性受众", "女生向", "女", "年轻女性"),
 		audience("male", "男性向", "男性", "男生", "男粉", "男性用户", "男性群体", "男性受众", "男生向", "男", "年轻男性"),
 		audience("family", "亲子", "亲子家庭", "家庭", "家长", "亲子向", "亲子人群", "宝妈宝爸", "亲子用户"),
@@ -260,6 +314,17 @@ func audienceSeeds() []Entry {
 		audience("senior", "中老年", "银发", "老年人", "中老年群体"),
 		audience("general", "泛人群", "大众", "全年龄", "全人群", "不限", "无限制", "通用", "都可以"),
 	}
+	addAliases(entries, map[string][]string{
+		"female":    {"female", "women", "woman", "girl"},
+		"male":      {"male", "men", "man", "boy"},
+		"family":    {"family", "parent", "parents"},
+		"maternal":  {"mother", "mom", "baby", "pregnancy"},
+		"student":   {"student", "college"},
+		"workplace": {"office", "worker"},
+		"senior":    {"senior", "elderly"},
+		"general":   {"general", "all"},
+	})
+	return entries
 }
 
 func contentFormat(code, name string, aliases ...string) Entry {
@@ -267,7 +332,7 @@ func contentFormat(code, name string, aliases ...string) Entry {
 }
 
 func contentFormatSeeds() []Entry {
-	return []Entry{
+	entries := []Entry{
 		contentFormat("image_text", "图文", "图片", "图文笔记", "图文种草", "图文内容", "笔记", "图片笔记", "图文向"),
 		contentFormat("video", "视频", "短视频", "视频笔记", "视频种草", "vlog", "视频内容", "视频向"),
 		contentFormat("live", "直播", "直播带货", "直播内容", "直播向"),
@@ -275,4 +340,13 @@ func contentFormatSeeds() []Entry {
 		contentFormat("offline", "线下", "线下活动", "线下探店", "到店体验", "线下体验"),
 		contentFormat("unlimited", "不限", "无要求"),
 	}
+	addAliases(entries, map[string][]string{
+		"image_text":       {"image", "photo", "picture", "graphic"},
+		"video":            {"video", "short"},
+		"live":             {"live", "livestream"},
+		"image_text_video": {"image+video", "photo+video"},
+		"offline":          {"offline"},
+		"unlimited":        {"unlimited"},
+	})
+	return entries
 }
