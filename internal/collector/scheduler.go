@@ -177,6 +177,12 @@ func (s *Scheduler) updateProgress(progress Progress) {
 		return
 	}
 	s.mu.Lock()
+	if existing, ok := s.jobs[progress.Provider]; ok &&
+		!existing.StartedAt.IsZero() &&
+		(progress.StartedAt.IsZero() || existing.StartedAt.Before(progress.StartedAt)) {
+		// 采集服务内部是串行的；排队等待时间也算进本次任务耗时。
+		progress.StartedAt = existing.StartedAt
+	}
 	s.jobs[progress.Provider] = progress
 	s.mu.Unlock()
 }
@@ -227,8 +233,12 @@ func (s *Scheduler) ProgressAll() map[string]Progress {
 	now := time.Now()
 	out := make(map[string]Progress, len(s.jobs))
 	for provider, progress := range s.jobs {
-		if progress.Status == ProgressRunning && !progress.StartedAt.IsZero() {
-			progress.ElapsedMS = now.Sub(progress.StartedAt).Milliseconds()
+		if !progress.StartedAt.IsZero() {
+			end := now
+			if progress.FinishedAt != nil {
+				end = *progress.FinishedAt
+			}
+			progress.ElapsedMS = end.Sub(progress.StartedAt).Milliseconds()
 		}
 		out[provider] = progress
 	}
