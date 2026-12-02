@@ -121,6 +121,48 @@ func TestCollectorCreatesNewDraftWithDetail(t *testing.T) {
 	}
 }
 
+func TestCollectorReportsProgress(t *testing.T) {
+	store := &fakeAnnouncementStore{created: true}
+	service := NewService(announcement.NewService(store, nil, nil))
+	service.Register(&fakeProvider{
+		name: "fake",
+		page: Page{Items: []Draft{
+			{ExternalID: "a", Title: "A", NeedsDetail: true},
+			{ExternalID: "b", Title: "B"},
+		}},
+		detail: Draft{ExternalID: "a", Title: "A", Content: "正文"},
+	})
+
+	var snapshots []Progress
+	result, err := service.Collect(context.Background(), "owner-a", Request{
+		Provider: "fake",
+		MaxPages: 1,
+		Progress: func(progress Progress) {
+			snapshots = append(snapshots, progress)
+		},
+	})
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if len(snapshots) == 0 {
+		t.Fatal("no progress snapshots")
+	}
+	first := snapshots[0]
+	if first.Status != ProgressRunning || first.MaxPages != 1 {
+		t.Fatalf("first progress = %+v", first)
+	}
+	last := snapshots[len(snapshots)-1]
+	if last.Status != ProgressOK || last.Fetched != 2 || last.Created != 2 || last.Failed != 0 {
+		t.Fatalf("last progress = %+v", last)
+	}
+	if last.Page != 1 || last.FinishedAt == nil {
+		t.Fatalf("last page/finished = %+v", last)
+	}
+	if result.Created != 2 {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
 func TestCollectorOverwritesExistingDraft(t *testing.T) {
 	store := &fakeAnnouncementStore{created: false}
 	service := NewService(announcement.NewService(store, nil, nil))

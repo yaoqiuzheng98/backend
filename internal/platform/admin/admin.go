@@ -76,6 +76,7 @@ func (h *Handler) Register(g *gin.RouterGroup) {
 	a.GET("", h.home)
 	a.GET("/", h.home)
 	a.GET("/collectors", h.collectorsPage)
+	a.GET("/collectors/progress", h.collectorProgress)
 	a.POST("/collectors/:provider", h.saveCollector)
 	a.POST("/collectors/:provider/run", h.triggerCollector)
 	a.GET("/announcements", h.announcementsPage)
@@ -173,6 +174,7 @@ func (h *Handler) collectorsPage(c *gin.Context) {
 		Data: gin.H{
 			"Tasks":           tasks,
 			"TokenConfigured": strings.TrimSpace(h.cfg.Crab.Token) != "",
+			"Running":         h.scheduler.RunningProviders(),
 		},
 	})
 }
@@ -248,9 +250,16 @@ func (h *Handler) triggerCollector(c *gin.Context) {
 			adminweb.SetFlash(c, "触发失败: "+err.Error())
 		}
 	} else {
-		adminweb.SetFlash(c, "已触发采集，稍后刷新查看最近运行结果")
+		adminweb.SetFlash(c, "已触发采集，进度会自动刷新")
 	}
 	c.Redirect(http.StatusFound, "/admin/collectors")
+}
+
+func (h *Handler) collectorProgress(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"items":   h.scheduler.ProgressAll(),
+		"running": h.scheduler.RunningProviders(),
+	})
 }
 
 type announcementFilter struct {

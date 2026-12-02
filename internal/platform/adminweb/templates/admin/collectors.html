@@ -21,18 +21,32 @@
     {{end}}
 
     {{range .Data.Tasks}}
-    <div class="card mb-3">
+    <div class="card mb-3" data-provider="{{.Provider}}">
       <div class="card-header d-flex justify-content-between align-items-center">
         <div>
           <b>{{.Name}}</b>
           <span class="badge text-bg-secondary ms-1">{{.Provider}}</span>
           {{if .Enabled}}<span class="badge text-bg-success ms-1">启用</span>{{else}}<span class="badge text-bg-secondary ms-1">停用</span>{{end}}
+          <span class="badge text-bg-warning ms-1 collector-running-badge" data-running-badge="{{.Provider}}" {{if not (index $.Data.Running .Provider)}}style="display:none"{{end}}>运行中</span>
         </div>
         <form method="post" action="/admin/collectors/{{.Provider}}/run" class="m-0">
           <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-          <button class="btn btn-sm btn-outline-primary">手动触发</button>
+          <button class="btn btn-sm btn-outline-primary" data-trigger="{{.Provider}}" {{if index $.Data.Running .Provider}}disabled{{end}}>手动触发</button>
         </form>
       </div>
+
+      <div class="card-body border-bottom py-2 collector-progress" data-progress-for="{{.Provider}}">
+        <div class="d-flex justify-content-between align-items-center small">
+          <span class="fw-semibold text-muted collector-progress__status">暂无本次运行进度</span>
+          <span class="text-muted collector-progress__pages"></span>
+        </div>
+        <div class="progress mt-1" style="height:6px;">
+          <div class="progress-bar collector-progress__bar" role="progressbar" style="width:0%"></div>
+        </div>
+        <div class="small text-muted mt-1 collector-progress__counts"></div>
+        <div class="small text-muted collector-progress__extra"></div>
+      </div>
+
       <div class="card-body">
         <form method="post" action="/admin/collectors/{{.Provider}}">
           <input type="hidden" name="_csrf" value="{{$.CSRF}}">
@@ -89,7 +103,7 @@
           </div>
 
           <div class="d-flex justify-content-between align-items-center mt-3">
-            <div class="text-muted small">
+            <div class="text-muted small collector-last-run" data-last-run="{{.Provider}}">
               最近运行：{{date .LastRunAt}}
               {{if .LastStatus}}· {{taskStatusLabel .LastStatus}}{{end}}
               {{if .LastMessage}}· {{.LastMessage}}{{end}}
@@ -106,6 +120,133 @@
     {{end}}
 </main>
 {{template "partial/foot" .}}
+<script>
+  (function () {
+    const statusLabels = { running: '运行中', ok: '完成', partial: '部分失败', failed: '失败' };
+    const statusClasses = {
+      running: 'text-warning-emphasis',
+      ok: 'text-success',
+      partial: 'text-warning-emphasis',
+      failed: 'text-danger'
+    };
+
+    function formatTime(value) {
+      if (!value) return '-';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return '-';
+      try {
+        return new Intl.DateTimeFormat('zh-CN', {
+          timeZone: 'Asia/Shanghai',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false
+        }).format(date).replace(/\//g, '-');
+      } catch (err) {
+        return date.toISOString().slice(0, 16).replace('T', ' ');
+      }
+    }
+
+    function formatElapsed(ms) {
+      if (!ms || ms < 0) return '';
+      if (ms < 1000) return Math.round(ms) + 'ms';
+      return (ms / 1000).toFixed(1) + 's';
+    }
+
+    function formatLastRun(progress) {
+      const parts = ['最近运行：' + formatTime(progress.finished_at || progress.started_at)];
+      const label = statusLabels[progress.status];
+      if (label) parts.push(label);
+      if (progress.message) parts.push(progress.message);
+      if (progress.created) parts.push('新增 ' + progress.created);
+      if (progress.updated) parts.push('更新 ' + progress.updated);
+      if (progress.skipped) parts.push('跳过 ' + progress.skipped);
+      if (progress.failed) parts.push('失败 ' + progress.failed);
+      return parts.join(' · ');
+    }
+
+    async function refreshProgress() {
+      try {
+        const response = await fetch('/admin/collectors/progress', {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store'
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        const items = data.items || {};
+        const running = data.running || {};
+
+        document.querySelectorAll('[data-progress-for]').forEach(function (box) {
+          const provider = box.getAttribute('data-progress-for');
+          const progress = items[provider];
+          if (!progress) return;
+
+          const status = progress.status || '';
+          const page = Number(progress.page || 0);
+          const maxPages = Number(progress.max_pages || 0);
+          const statusEl = box.querySelector('.collector-progress__status');
+          const pagesEl = box.querySelector('.collector-progress__pages');
+          const bar = box.querySelector('.collector-progress__bar');
+          const countsEl = box.querySelector('.collector-progress__counts');
+          const extraEl = box.querySelector('.collector-progress__extra');
+
+          statusEl.textContent = statusLabels[status] || status || '等待运行';
+          statusEl.className = 'fw-semibold collector-progress__status ' +
+            (statusClasses[status] || 'text-muted');
+
+          pagesEl.textContent = page > 0 && maxPages > 0 ? '第 ' + page + ' / ' + maxPages + ' 页' : '';
+
+          let percent = 0;
+          if (status === 'running') {
+            percent = maxPages > 0 ? Math.min(95, Math.round((page / maxPages) * 100)) : 5;
+          } else if (status) {
+            percent = 100;
+          }
+          bar.style.width = percent + '%';
+          bar.className = 'progress-bar collector-progress__bar' +
+            (status === 'failed' ? ' bg-danger' : status === 'partial' ? ' bg-warning' : '');
+
+          const counts = [];
+          if (progress.fetched) counts.push('已抓取 ' + progress.fetched);
+          if (progress.created) counts.push('新增 ' + progress.created);
+          if (progress.updated) counts.push('更新 ' + progress.updated);
+          if (progress.skipped) counts.push('跳过 ' + progress.skipped);
+          if (progress.failed) counts.push('失败 ' + progress.failed);
+          countsEl.textContent = counts.join(' · ');
+
+          const extra = [];
+          if (progress.current) extra.push('当前：' + progress.current);
+          if (progress.elapsed_ms) extra.push('耗时 ' + formatElapsed(progress.elapsed_ms));
+          if (progress.message) extra.push(progress.message);
+          extraEl.textContent = extra.join(' · ');
+        });
+
+        document.querySelectorAll('[data-trigger]').forEach(function (button) {
+          const provider = button.getAttribute('data-trigger');
+          button.disabled = Boolean(running[provider]);
+        });
+        document.querySelectorAll('[data-running-badge]').forEach(function (badge) {
+          const provider = badge.getAttribute('data-running-badge');
+          badge.style.display = running[provider] ? '' : 'none';
+        });
+        document.querySelectorAll('[data-last-run]').forEach(function (el) {
+          const provider = el.getAttribute('data-last-run');
+          const progress = items[provider];
+          if (progress && progress.status && progress.status !== 'running') {
+            el.textContent = formatLastRun(progress);
+          }
+        });
+      } catch (err) {
+        // 忽略轮询失败，页面继续按静态结果展示。
+      }
+    }
+
+    refreshProgress();
+    setInterval(refreshProgress, 1200);
+  })();
+</script>
 </body>
 </html>
 {{end}}

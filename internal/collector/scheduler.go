@@ -26,6 +26,7 @@ type Scheduler struct {
 	mu      sync.Mutex
 	entries map[string]cron.EntryID
 	running map[string]bool
+	jobs    map[string]Progress
 }
 
 func NewScheduler(tasks *TaskStore, collector *Service) *Scheduler {
@@ -36,6 +37,7 @@ func NewScheduler(tasks *TaskStore, collector *Service) *Scheduler {
 		cron:      cron.New(cron.WithLocation(loc)),
 		entries:   make(map[string]cron.EntryID),
 		running:   make(map[string]bool),
+		jobs:      make(map[string]Progress),
 	}
 }
 
@@ -93,12 +95,24 @@ func (s *Scheduler) Reload(ctx context.Context) error {
 
 // Trigger 异步启动一次采集，立即返回；任务状态由 TaskStore 记录。
 func (s *Scheduler) Trigger(task Task) error {
+	maxPages := task.MaxPages
+	if maxPages <= 0 {
+		maxPages = 1
+	}
+	now := time.Now().UTC()
+
 	s.mu.Lock()
 	if s.running[task.Provider] {
 		s.mu.Unlock()
 		return ErrTaskRunning
 	}
 	s.running[task.Provider] = true
+	s.jobs[task.Provider] = Progress{
+		Provider:  task.Provider,
+		Status:    ProgressRunning,
+		StartedAt: now,
+		MaxPages:  maxPages,
+	}
 	s.mu.Unlock()
 
 	go s.run(task)
@@ -133,6 +147,9 @@ func (s *Scheduler) run(task Task) {
 		MaxPages:  maxPages,
 		PageSize:  pageSize,
 		TaskTypes: task.TaskTypes,
+		Progress: func(progress Progress) {
+			s.updateProgress(progress)
+		},
 	})
 	message := ""
 	if err != nil {
@@ -149,9 +166,85 @@ func (s *Scheduler) run(task Task) {
 		}
 		message = truncateRunes(strings.Join(result.Errors[:limit], "; "), 500)
 	}
+	s.finishProgress(task.Provider, result, err, message)
 	if updateErr := s.tasks.UpdateRun(context.Background(), task.Provider, result, message); updateErr != nil {
 		log.Printf("[collector] update run provider=%s: %v", task.Provider, updateErr)
 	}
+}
+
+func (s *Scheduler) updateProgress(progress Progress) {
+	if strings.TrimSpace(progress.Provider) == "" {
+		return
+	}
+	s.mu.Lock()
+	s.jobs[progress.Provider] = progress
+	s.mu.Unlock()
+}
+
+func (s *Scheduler) finishProgress(provider string, result Result, err error, message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	progress := s.jobs[provider]
+	if progress.Provider == "" {
+		progress.Provider = provider
+	}
+	if progress.StartedAt.IsZero() {
+		progress.StartedAt = time.Now().UTC()
+	}
+	if progress.MaxPages <= 0 {
+		progress.MaxPages = 1
+	}
+	progress.Fetched = result.Fetched
+	progress.Created = result.Created
+	progress.Updated = result.Updated
+	progress.Skipped = result.Skipped
+	progress.Failed = result.Failed
+	progress.Current = ""
+	now := time.Now().UTC()
+	progress.FinishedAt = &now
+	progress.UpdatedAt = now
+	progress.ElapsedMS = now.Sub(progress.StartedAt).Milliseconds()
+	switch {
+	case err != nil:
+		progress.Status = ProgressFailed
+		progress.Message = err.Error()
+	case result.Failed > 0:
+		progress.Status = ProgressPartial
+		progress.Message = message
+	default:
+		progress.Status = ProgressOK
+		progress.Message = ""
+	}
+	s.jobs[provider] = progress
+}
+
+// ProgressAll 返回当前进程内所有供应商的最近一次运行进度。
+func (s *Scheduler) ProgressAll() map[string]Progress {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now()
+	out := make(map[string]Progress, len(s.jobs))
+	for provider, progress := range s.jobs {
+		if progress.Status == ProgressRunning && !progress.StartedAt.IsZero() {
+			progress.ElapsedMS = now.Sub(progress.StartedAt).Milliseconds()
+		}
+		out[provider] = progress
+	}
+	return out
+}
+
+// RunningProviders 返回当前正在运行的供应商。
+func (s *Scheduler) RunningProviders() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make(map[string]bool, len(s.running))
+	for provider, running := range s.running {
+		out[provider] = running
+	}
+	return out
 }
 
 func ValidateCron(expression string) error {

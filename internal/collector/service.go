@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"xhs-pool/internal/announcement"
 )
@@ -24,6 +25,9 @@ type Request struct {
 	PageSize  int                 `json:"page_size"`
 	TaskTypes []int               `json:"task_types"`
 	Filters   map[string][]string `json:"filters"`
+
+	// Progress 是内部回调，不参与 HTTP JSON 绑定。
+	Progress func(Progress) `json:"-"`
 }
 
 type Result struct {
@@ -112,37 +116,77 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 		}
 	}
 
+	startedAt := time.Now().UTC()
+	progress := Progress{
+		Provider:  providerName,
+		Status:    ProgressRunning,
+		StartedAt: startedAt,
+		MaxPages:  maxPages,
+	}
+	report := func() {
+		progress.Fetched = result.Fetched
+		progress.Created = result.Created
+		progress.Updated = result.Updated
+		progress.Skipped = result.Skipped
+		progress.Failed = result.Failed
+		progress.ElapsedMS = time.Since(startedAt).Milliseconds()
+		progress.UpdatedAt = time.Now().UTC()
+		if req.Progress != nil {
+			req.Progress(progress)
+		}
+	}
+	report()
+
 	cursor := strings.TrimSpace(req.Cursor)
 	for page := 0; page < maxPages; page++ {
+		progress.Page = page + 1
+		progress.PageItems = 0
+		progress.Current = ""
+		report()
+
 		pageData, err := provider.FetchPage(ctx, PageRequest{
 			Cursor:  cursor,
 			Limit:   pageSize,
 			Filters: filters,
 		})
 		if err != nil {
+			progress.Status = ProgressFailed
+			progress.Message = err.Error()
+			now := time.Now().UTC()
+			progress.FinishedAt = &now
+			report()
 			return result, err
 		}
 		result.Pages++
 		result.Fetched += len(pageData.Items)
+		progress.PageItems = len(pageData.Items)
+		report()
 
 		for _, draft := range pageData.Items {
 			externalID := strings.TrimSpace(draft.ExternalID)
 			if externalID == "" {
 				result.Failed++
 				result.addError("采集到一条没有外部 ID 的通告")
+				progress.Current = "(无外部ID)"
+				report()
 				continue
 			}
+			progress.Current = externalID
+			report()
+
 			if draft.NeedsDetail {
 				detailer, ok := provider.(DetailProvider)
 				if !ok {
 					result.Failed++
 					result.addError(fmt.Sprintf("%s 缺少详情能力: %s", provider.Name(), externalID))
+					report()
 					continue
 				}
 				detail, detailErr := detailer.FetchDetail(ctx, externalID)
 				if detailErr != nil {
 					result.Failed++
 					result.addError(fmt.Sprintf("%s: %v", externalID, detailErr))
+					report()
 					continue
 				}
 				draft = detail
@@ -152,6 +196,7 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 			if upsertErr != nil {
 				result.Failed++
 				result.addError(fmt.Sprintf("%s: %v", externalID, upsertErr))
+				report()
 				continue
 			}
 			if created {
@@ -159,16 +204,28 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 			} else {
 				result.Updated++
 			}
+			report()
 			if imageErr := s.announcements.ReplaceCollectedImages(ctx, owner, item.ID, draft.ImageURLs); imageErr != nil {
 				result.addError(fmt.Sprintf("%s images: %v", externalID, imageErr))
 			}
 		}
 
+		progress.Current = ""
+		report()
 		if !pageData.HasMore || strings.TrimSpace(pageData.NextCursor) == "" {
 			break
 		}
 		cursor = pageData.NextCursor
 	}
+
+	progress.Status = ProgressOK
+	if result.Failed > 0 {
+		progress.Status = ProgressPartial
+	}
+	now := time.Now().UTC()
+	progress.FinishedAt = &now
+	progress.Current = ""
+	report()
 	return result, nil
 }
 
