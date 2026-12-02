@@ -499,11 +499,13 @@ func (s *Service) normalizeTags(ctx context.Context, tags []string) []string {
 	out := make([]string, 0, len(tags))
 	for _, tag := range tags {
 		// 标签里经常混入城市和供应商原始赛道，用赛道字典清洗一遍。
-		value := s.normalizer.Category(ctx, tag)
-		if value == "" {
-			continue
+		// 多值标签拆开，方便和已有标签去重。
+		for _, value := range strings.Split(s.normalizer.Category(ctx, tag), "/") {
+			value = strings.TrimSpace(value)
+			if value != "" {
+				out = append(out, value)
+			}
 		}
-		out = append(out, value)
 	}
 	return sanitizeTags(out)
 }
