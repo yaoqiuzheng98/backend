@@ -236,6 +236,7 @@ type ListQuery struct {
 	Keyword       string
 	Status        string
 	Visibility    string
+	ContentFormat string
 	Sort          string
 	Matchable     bool
 	MatchAccounts []MatchAccount

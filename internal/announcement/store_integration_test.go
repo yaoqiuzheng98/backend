@@ -170,11 +170,12 @@ func TestMongoListVisibility(t *testing.T) {
 		{
 			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
 			"visibility": VisibilityPublic, "external_id": "public-1", "title": "公开通告",
-			"created_at": now, "updated_at": now,
+			"content_format": "图文", "created_at": now, "updated_at": now,
 		},
 		{
 			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
-			"external_id": "legacy-crab", "title": "旧采集通告", "created_at": now, "updated_at": now,
+			"external_id": "legacy-crab", "title": "旧采集通告",
+			"content_format": "视频", "created_at": now, "updated_at": now,
 		},
 		{
 			"_id": bson.NewObjectID(), "owner_openid": "user-a", "source": SourceText,
@@ -213,6 +214,18 @@ func TestMongoListVisibility(t *testing.T) {
 	}
 	if allTotal != 4 || len(allRows) != 4 {
 		t.Fatalf("all total/items = %d/%d", allTotal, len(allRows))
+	}
+	formatRows, formatTotal, err := store.List(ctx, "user-a", ListQuery{
+		Visibility:    VisibilityPublic,
+		ContentFormat: "图文",
+		Page:          1,
+		PageSize:      20,
+	})
+	if err != nil {
+		t.Fatalf("list content format: %v", err)
+	}
+	if formatTotal != 1 || len(formatRows) != 1 || formatRows[0].Title != "公开通告" {
+		t.Fatalf("content format total/items = %d/%v", formatTotal, formatRows)
 	}
 }
 

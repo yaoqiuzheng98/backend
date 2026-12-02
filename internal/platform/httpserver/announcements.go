@@ -82,6 +82,11 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 		return
 	}
 
+	contentFormat := strings.TrimSpace(c.Query("content_format"))
+	if strings.EqualFold(contentFormat, "all") {
+		contentFormat = ""
+	}
+
 	owner := currentOpenID(c)
 	matchableParam := strings.ToLower(strings.TrimSpace(c.Query("matchable")))
 	matchable := matchableParam == "1" || matchableParam == "true"
@@ -107,6 +112,7 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 		Keyword:       strings.TrimSpace(c.Query("keyword")),
 		Status:        status,
 		Visibility:    visibility,
+		ContentFormat: contentFormat,
 		Sort:          sortBy,
 		Matchable:     matchable,
 		MatchAccounts: matchAccounts,

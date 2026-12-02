@@ -118,6 +118,9 @@ func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([
 	if query.Status != StatusRemoved {
 		filter["removed_at"] = nil
 	}
+	if format := strings.TrimSpace(query.ContentFormat); format != "" && format != "all" {
+		filter["content_format"] = format
+	}
 	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
 		pattern := bson.M{"$regex": regexp.QuoteMeta(keyword), "$options": "i"}
 		appendAnd(filter, bson.M{"$or": []bson.M{
