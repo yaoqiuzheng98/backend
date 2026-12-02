@@ -82,13 +82,36 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 		return
 	}
 
-	result, err := s.announcements.List(c.Request.Context(), currentOpenID(c), announcement.ListQuery{
-		Keyword:    strings.TrimSpace(c.Query("keyword")),
-		Status:     status,
-		Visibility: visibility,
-		Sort:       sortBy,
-		Page:       positiveInt(c.Query("page"), 1),
-		PageSize:   positiveInt(c.Query("page_size"), 20),
+	owner := currentOpenID(c)
+	matchableParam := strings.ToLower(strings.TrimSpace(c.Query("matchable")))
+	matchable := matchableParam == "1" || matchableParam == "true"
+	var matchAccounts []announcement.MatchAccount
+	if matchable {
+		accounts, err := s.accounts.ActiveForMatch(c.Request.Context(), owner)
+		if err != nil {
+			log.Printf("[xhs-pool] list active accounts for match: %v", err)
+			fail(c, http.StatusInternalServerError, "加载账号池失败")
+			return
+		}
+		matchAccounts = make([]announcement.MatchAccount, 0, len(accounts))
+		for _, acc := range accounts {
+			matchAccounts = append(matchAccounts, announcement.MatchAccount{
+				Fans:     acc.Fans,
+				Audience: acc.Audience,
+				CityTier: acc.CityTier,
+			})
+		}
+	}
+
+	result, err := s.announcements.List(c.Request.Context(), owner, announcement.ListQuery{
+		Keyword:       strings.TrimSpace(c.Query("keyword")),
+		Status:        status,
+		Visibility:    visibility,
+		Sort:          sortBy,
+		Matchable:     matchable,
+		MatchAccounts: matchAccounts,
+		Page:          positiveInt(c.Query("page"), 1),
+		PageSize:      positiveInt(c.Query("page_size"), 20),
 	})
 	if err != nil {
 		log.Printf("[xhs-pool] list announcements: %v", err)

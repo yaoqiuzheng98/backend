@@ -233,12 +233,21 @@ type CollectedInput struct {
 }
 
 type ListQuery struct {
-	Keyword    string
-	Status     string
-	Visibility string
-	Sort       string
-	Page       int
-	PageSize   int
+	Keyword       string
+	Status        string
+	Visibility    string
+	Sort          string
+	Matchable     bool
+	MatchAccounts []MatchAccount
+	Page          int
+	PageSize      int
+}
+
+// MatchAccount 是「有匹配账号」筛选用到的账号门槛。
+type MatchAccount struct {
+	Fans     int
+	Audience string
+	CityTier string
 }
 
 // AdminListQuery 是后台全量列表查询，不按 owner 强制隔离。

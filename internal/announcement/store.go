@@ -120,14 +120,31 @@ func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([
 	}
 	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
 		pattern := bson.M{"$regex": regexp.QuoteMeta(keyword), "$options": "i"}
-		filter["$and"] = []bson.M{{"$or": []bson.M{
+		appendAnd(filter, bson.M{"$or": []bson.M{
 			{"title": pattern},
 			{"content_preview": pattern},
 			{"summary": pattern},
 			{"brand": pattern},
-		}}}
+		}})
+	}
+	if query.Matchable {
+		// 没有活跃账号时直接返回空，避免把整个通告集合查一遍。
+		if len(query.MatchAccounts) == 0 {
+			return []ListRow{}, 0, nil
+		}
+		conditions := make([]bson.M, 0, len(query.MatchAccounts))
+		for _, acc := range query.MatchAccounts {
+			conditions = append(conditions, matchAccountFilter(acc))
+		}
+		appendAnd(filter, bson.M{"$or": conditions})
 	}
 	return s.aggregate(ctx, owner, filter, query.Status, query.Sort, query.Page, query.PageSize)
+}
+
+// appendAnd 把条件追加到已有的 $and，避免覆盖可见性等其他顶层条件。
+func appendAnd(filter bson.M, condition bson.M) {
+	existing, _ := filter["$and"].([]bson.M)
+	filter["$and"] = append(existing, condition)
 }
 
 // AdminList 后台全量列表，支持供应商/标题/地区/赛道/状态/归属用户筛选。

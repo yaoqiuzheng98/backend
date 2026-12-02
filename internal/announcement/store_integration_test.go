@@ -216,6 +216,108 @@ func TestMongoListVisibility(t *testing.T) {
 	}
 }
 
+// TestMongoListMatchable 验证「有匹配账号」在分页前按粉丝/受众/城市等级过滤。
+func TestMongoListMatchable(t *testing.T) {
+	client := testMongo(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	db := testDatabase(t, client, "assistant_announcement_matchable_test")
+	store := NewMongoStore(db)
+	now := time.Now().UTC()
+	base := func(key string, offset time.Duration) bson.M {
+		return bson.M{
+			"_id":          bson.NewObjectID(),
+			"owner_openid": "admin",
+			"source":       SourceCrab,
+			"visibility":   VisibilityPublic,
+			"external_id":  key,
+			"title":        key,
+			"created_at":   now.Add(offset),
+			"updated_at":   now.Add(offset),
+		}
+	}
+	docs := []bson.M{
+		base("no-limits", -9*time.Minute),
+		base("fans-range", -8*time.Minute),
+		base("fans-high", -7*time.Minute),
+		base("audience-match", -6*time.Minute),
+		base("audience-miss", -5*time.Minute),
+		base("city-match", -4*time.Minute),
+		base("city-miss", -3*time.Minute),
+		base("both-match", -2*time.Minute),
+		base("removed", -1*time.Minute),
+	}
+	docs[1]["fans_min"], docs[1]["fans_max"] = 1000, 10000
+	docs[2]["fans_min"] = 20000
+	docs[3]["audience"] = "女性向"
+	docs[4]["audience"] = "母婴"
+	docs[5]["city_tier"] = "一线城市"
+	docs[6]["city_tier"] = "三线及以下"
+	docs[7]["audience"] = "女性向/亲子"
+	docs[7]["city_tier"] = "一线城市/新一线城市"
+	docs[8]["removed_at"] = now
+	if _, err := db.Collection("announcements").InsertMany(ctx, docs); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	query := ListQuery{
+		Visibility: VisibilityPublic,
+		Matchable:  true,
+		MatchAccounts: []MatchAccount{
+			{Fans: 5000, Audience: "女性向", CityTier: "一线城市"},
+		},
+		Page:     1,
+		PageSize: 2,
+	}
+	rows, total, err := store.List(ctx, "user-a", query)
+	if err != nil {
+		t.Fatalf("list matchable: %v", err)
+	}
+	if total != 5 || len(rows) != 2 {
+		t.Fatalf("total/items = %d/%d, want 5/2", total, len(rows))
+	}
+	if rows[0].Title != "both-match" || rows[1].Title != "city-match" {
+		t.Fatalf("page 1 = %q, %q", rows[0].Title, rows[1].Title)
+	}
+
+	query.Page = 3
+	rows, total, err = store.List(ctx, "user-a", query)
+	if err != nil {
+		t.Fatalf("list matchable page 3: %v", err)
+	}
+	if total != 5 || len(rows) != 1 || rows[0].Title != "no-limits" {
+		t.Fatalf("page 3 total/items = %d/%v", total, rows)
+	}
+
+	// 账号受众/城市等级为空视为待确认，只受粉丝区间限制。
+	query.Page = 1
+	query.PageSize = 20
+	query.MatchAccounts = []MatchAccount{{Fans: 5000}}
+	rows, total, err = store.List(ctx, "user-a", query)
+	if err != nil {
+		t.Fatalf("list matchable pending: %v", err)
+	}
+	if total != 7 || len(rows) != 7 {
+		t.Fatalf("pending total/items = %d/%d, want 7/7", total, len(rows))
+	}
+	for _, row := range rows {
+		if row.Title == "fans-high" || row.Title == "removed" {
+			t.Fatalf("unexpected row %q", row.Title)
+		}
+	}
+
+	// 没有活跃账号时列表为空，不能退化成全部通告。
+	query.MatchAccounts = nil
+	rows, total, err = store.List(ctx, "user-a", query)
+	if err != nil {
+		t.Fatalf("list matchable no accounts: %v", err)
+	}
+	if total != 0 || len(rows) != 0 {
+		t.Fatalf("no accounts total/items = %d/%d", total, len(rows))
+	}
+}
+
 // TestMongoListBudgetSort 验证预算降序和默认时间排序。
 func TestMongoListBudgetSort(t *testing.T) {
 	client := testMongo(t)

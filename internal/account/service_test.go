@@ -64,6 +64,13 @@ func (f *fakeStore) ListForSync(_ context.Context, _ string) ([]Account, error) 
 	return f.list, nil
 }
 
+func (f *fakeStore) ListActiveForMatch(_ context.Context, _ string) ([]Account, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	return f.list, nil
+}
+
 func (f *fakeStore) Match(_ context.Context, _ string, query MatchQuery) ([]Account, int64, error) {
 	f.matched = query
 	if f.listErr != nil {

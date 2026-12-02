@@ -97,6 +97,23 @@ func (s *Service) Match(ctx context.Context, owner string, query MatchQuery) (Ma
 	return MatchResult{Items: public, Total: total}, nil
 }
 
+// ActiveForMatch 返回当前用户所有活跃账号，用于通告列表「有匹配账号」筛选。
+func (s *Service) ActiveForMatch(ctx context.Context, owner string) ([]PublicAccount, error) {
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	items, err := s.store.ListActiveForMatch(queryCtx, owner)
+	if err != nil {
+		return nil, err
+	}
+
+	public := make([]PublicAccount, 0, len(items))
+	for i := range items {
+		public = append(public, items[i].Public())
+	}
+	return public, nil
+}
+
 // IsActive 判断账号是否存在且处于 active 状态。
 func (s *Service) IsActive(ctx context.Context, owner, id string) (bool, error) {
 	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(id))

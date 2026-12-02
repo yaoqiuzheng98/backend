@@ -19,6 +19,7 @@ type Store interface {
 	Insert(ctx context.Context, acc *Account) error
 	List(ctx context.Context, owner string, query ListQuery) ([]Account, int64, error)
 	ListForSync(ctx context.Context, owner string) ([]Account, error)
+	ListActiveForMatch(ctx context.Context, owner string) ([]Account, error)
 	Match(ctx context.Context, owner string, query MatchQuery) ([]Account, int64, error)
 	IsActive(ctx context.Context, owner string, id bson.ObjectID) (bool, error)
 	FindByIDs(ctx context.Context, owner string, ids []bson.ObjectID) ([]Account, error)
@@ -132,6 +133,26 @@ func (s *MongoStore) ListForSync(ctx context.Context, owner string) ([]Account, 
 	items := make([]Account, 0)
 	if err := cursor.All(ctx, &items); err != nil {
 		return nil, fmt.Errorf("decode accounts for sync: %w", err)
+	}
+	return items, nil
+}
+
+// ListActiveForMatch 返回当前用户所有活跃账号的匹配信息。
+func (s *MongoStore) ListActiveForMatch(ctx context.Context, owner string) ([]Account, error) {
+	cursor, err := s.collection.Find(ctx, bson.M{
+		"owner_openid": owner,
+		"status":       "active",
+	}, options.Find().
+		SetProjection(bson.M{"fans": 1, "audience": 1, "city_tier": 1}).
+		SetSort(bson.D{{Key: "created_at", Value: 1}, {Key: "_id", Value: 1}}))
+	if err != nil {
+		return nil, fmt.Errorf("list active accounts for match: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	items := make([]Account, 0)
+	if err := cursor.All(ctx, &items); err != nil {
+		return nil, fmt.Errorf("decode active accounts for match: %w", err)
 	}
 	return items, nil
 }
