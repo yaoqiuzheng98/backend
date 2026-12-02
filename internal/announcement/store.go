@@ -293,7 +293,6 @@ func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *An
 			"owner_openid": owner,
 			"source":       item.Source,
 			"external_id":  item.ExternalID,
-			"visibility":   VisibilityPublic,
 			"created_at":   item.CreatedAt,
 		},
 	}
