@@ -139,6 +139,16 @@ func (s *Scheduler) run(task Task) {
 		message = err.Error()
 		log.Printf("[collector] task provider=%s failed: %v", task.Provider, err)
 	}
+	for _, item := range result.Errors {
+		log.Printf("[collector] task provider=%s item error: %s", task.Provider, item)
+	}
+	if message == "" && len(result.Errors) > 0 {
+		limit := len(result.Errors)
+		if limit > 3 {
+			limit = 3
+		}
+		message = truncateRunes(strings.Join(result.Errors[:limit], "; "), 500)
+	}
 	if updateErr := s.tasks.UpdateRun(context.Background(), task.Provider, result, message); updateErr != nil {
 		log.Printf("[collector] update run provider=%s: %v", task.Provider, updateErr)
 	}
