@@ -368,8 +368,8 @@ func TestImportAppliesNormalizer(t *testing.T) {
 	if len(store.inserted.Tags) != 2 || store.inserted.Tags[0] != "足球" || store.inserted.Tags[1] != "小红书" {
 		t.Fatalf("tags = %v", store.inserted.Tags)
 	}
-	if store.inserted.BudgetValue != 2000 {
-		t.Fatalf("budget value = %d, want 2000", store.inserted.BudgetValue)
+	if store.inserted.BudgetValue != 100 {
+		t.Fatalf("budget value = %d, want 100", store.inserted.BudgetValue)
 	}
 	raw := rawStore.items[store.inserted.ID]
 	if raw == nil {
@@ -415,8 +415,8 @@ func TestUpsertCollectedAppliesNormalizer(t *testing.T) {
 	if store.upserted.ContentFormat != "视频" || store.upserted.Brand != "开市客" {
 		t.Fatalf("format/brand = %s/%s", store.upserted.ContentFormat, store.upserted.Brand)
 	}
-	if store.upserted.BudgetValue != 3000 {
-		t.Fatalf("budget value = %d, want 3000", store.upserted.BudgetValue)
+	if store.upserted.BudgetValue != 500 {
+		t.Fatalf("budget value = %d, want 500", store.upserted.BudgetValue)
 	}
 	raw := rawStore.items[store.upserted.ID]
 	if raw == nil {

@@ -11,9 +11,9 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-const budgetValueMigration = "announcement_budget_value_v1"
+const budgetValueMigration = "announcement_budget_value_v2"
 
-// MigrateAnnouncementBudgetValue 为历史通告补齐预算排序值。
+// MigrateAnnouncementBudgetValue 按保底下限重算历史通告的预算排序值。
 func MigrateAnnouncementBudgetValue(ctx context.Context, database *mongo.Database) error {
 	migrations := database.Collection("migrations")
 	var marker bson.M
@@ -26,7 +26,8 @@ func MigrateAnnouncementBudgetValue(ctx context.Context, database *mongo.Databas
 	}
 
 	announcements := database.Collection("announcements")
-	cursor, err := announcements.Find(ctx, bson.M{"budget_value": bson.M{"$exists": false}},
+	// v2 需要重算所有历史数据：v1 用的是预算上限，现在改为保底下限。
+	cursor, err := announcements.Find(ctx, bson.M{},
 		options.Find().SetProjection(bson.M{"budget": 1}))
 	if err != nil {
 		return fmt.Errorf("find announcements for budget migration: %w", err)
@@ -43,7 +44,7 @@ func MigrateAnnouncementBudgetValue(ctx context.Context, database *mongo.Databas
 
 	for _, doc := range docs {
 		if _, err := announcements.UpdateOne(ctx, bson.M{"_id": doc.ID}, bson.M{
-			"$set": bson.M{"budget_value": budgetSortValue(doc.Budget)},
+			"$set": bson.M{"budget_value": budgetFloorValue(doc.Budget)},
 		}); err != nil {
 			return fmt.Errorf("set budget value %s: %w", doc.ID.Hex(), err)
 		}
