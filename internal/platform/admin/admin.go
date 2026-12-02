@@ -452,6 +452,10 @@ func (h *Handler) saveTaxonomy(c *gin.Context) {
 		}
 		entry.ID = existing.ID
 		entry.CreatedAt = existing.CreatedAt
+		if existing.Name != "" && existing.Name != entry.Name {
+			// 改名时保留旧名称作为别名，历史通告重新归一化仍能命中。
+			entry.Aliases = append(entry.Aliases, existing.Name)
+		}
 	}
 	if err := h.taxonomies.Upsert(c.Request.Context(), &entry); err != nil {
 		adminweb.SetFlash(c, "保存失败: "+err.Error())
