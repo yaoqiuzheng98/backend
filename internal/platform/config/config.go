@@ -64,7 +64,6 @@ type CrabConfig struct {
 	Token             string `toml:"token"`
 	TimeoutSeconds    int    `toml:"timeout_seconds"`
 	PageSize          int    `toml:"page_size"`
-	MaxPages          int    `toml:"max_pages"`
 	TaskTypes         []int  `toml:"task_types"`
 	Platform          int    `toml:"platform"`
 	Tag               string `toml:"tag"`
@@ -152,9 +151,6 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Crab.PageSize <= 0 {
 		c.Crab.PageSize = 20
-	}
-	if c.Crab.MaxPages <= 0 {
-		c.Crab.MaxPages = 1
 	}
 	if len(c.Crab.TaskTypes) == 0 {
 		c.Crab.TaskTypes = []int{1, 2, 3}

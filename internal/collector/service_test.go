@@ -12,11 +12,13 @@ import (
 )
 
 type fakeProvider struct {
-	name      string
-	page      Page
-	detail    Draft
-	fetchErr  error
-	detailErr error
+	name       string
+	page       Page
+	pages      []Page
+	fetchIndex int
+	detail     Draft
+	fetchErr   error
+	detailErr  error
 }
 
 func (p *fakeProvider) Name() string {
@@ -27,7 +29,18 @@ func (p *fakeProvider) Name() string {
 }
 
 func (p *fakeProvider) FetchPage(_ context.Context, _ PageRequest) (Page, error) {
-	return p.page, p.fetchErr
+	if p.fetchErr != nil {
+		return Page{}, p.fetchErr
+	}
+	if len(p.pages) > 0 {
+		if p.fetchIndex >= len(p.pages) {
+			return Page{}, nil
+		}
+		page := p.pages[p.fetchIndex]
+		p.fetchIndex++
+		return page, nil
+	}
+	return p.page, nil
 }
 
 func (p *fakeProvider) FetchDetail(_ context.Context, _ string) (Draft, error) {
@@ -121,6 +134,36 @@ func TestCollectorCreatesNewDraftWithDetail(t *testing.T) {
 	}
 }
 
+func TestCollectorFetchesAllPages(t *testing.T) {
+	store := &fakeAnnouncementStore{created: true}
+	service := NewService(announcement.NewService(store, nil, nil))
+	service.Register(&fakeProvider{
+		name: "fake",
+		pages: []Page{
+			{
+				Items:      []Draft{{ExternalID: "a", Title: "A", Content: "A"}},
+				NextCursor: "21",
+				HasMore:    true,
+				Total:      2,
+			},
+			{
+				Items:      []Draft{{ExternalID: "b", Title: "B", Content: "B"}},
+				NextCursor: "41",
+				HasMore:    false,
+				Total:      2,
+			},
+		},
+	})
+
+	result, err := service.Collect(context.Background(), "owner-a", Request{Provider: "fake"})
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if result.Pages != 2 || result.Fetched != 2 || result.Created != 2 {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
 func TestCollectorReportsProgress(t *testing.T) {
 	store := &fakeAnnouncementStore{created: true}
 	service := NewService(announcement.NewService(store, nil, nil))
@@ -129,14 +172,13 @@ func TestCollectorReportsProgress(t *testing.T) {
 		page: Page{Items: []Draft{
 			{ExternalID: "a", Title: "A", NeedsDetail: true},
 			{ExternalID: "b", Title: "B"},
-		}},
+		}, Total: 2},
 		detail: Draft{ExternalID: "a", Title: "A", Content: "正文"},
 	})
 
 	var snapshots []Progress
 	result, err := service.Collect(context.Background(), "owner-a", Request{
 		Provider: "fake",
-		MaxPages: 1,
 		Progress: func(progress Progress) {
 			snapshots = append(snapshots, progress)
 		},
@@ -148,15 +190,15 @@ func TestCollectorReportsProgress(t *testing.T) {
 		t.Fatal("no progress snapshots")
 	}
 	first := snapshots[0]
-	if first.Status != ProgressRunning || first.MaxPages != 1 {
+	if first.Status != ProgressRunning {
 		t.Fatalf("first progress = %+v", first)
 	}
 	last := snapshots[len(snapshots)-1]
 	if last.Status != ProgressOK || last.Fetched != 2 || last.Created != 2 || last.Failed != 0 {
 		t.Fatalf("last progress = %+v", last)
 	}
-	if last.Page != 1 || last.FinishedAt == nil {
-		t.Fatalf("last page/finished = %+v", last)
+	if last.Page != 1 || last.Total != 2 || last.FinishedAt == nil {
+		t.Fatalf("last page/total/finished = %+v", last)
 	}
 	if result.Created != 2 {
 		t.Fatalf("result = %+v", result)
@@ -216,7 +258,7 @@ func TestCollectorPagination(t *testing.T) {
 			HasMore:    false,
 		},
 	})
-	result, err := service.Collect(context.Background(), "owner-a", Request{Provider: "fake", MaxPages: 3})
+	result, err := service.Collect(context.Background(), "owner-a", Request{Provider: "fake"})
 	if err != nil {
 		t.Fatalf("Collect: %v", err)
 	}

@@ -11,17 +11,16 @@ import (
 )
 
 const (
-	defaultMaxPages = 1
-	maxMaxPages     = 20
 	defaultPageSize = 20
 	maxPageSize     = 50
 	maxErrors       = 10
+	// 上游分页异常时的安全上限，不是业务配置。
+	maxCollectPages = 1000
 )
 
 type Request struct {
 	Provider  string              `json:"provider"`
 	Cursor    string              `json:"cursor"`
-	MaxPages  int                 `json:"max_pages"`
 	PageSize  int                 `json:"page_size"`
 	TaskTypes []int               `json:"task_types"`
 	Filters   map[string][]string `json:"filters"`
@@ -93,13 +92,6 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	maxPages := req.MaxPages
-	if maxPages <= 0 {
-		maxPages = defaultMaxPages
-	}
-	if maxPages > maxMaxPages {
-		maxPages = maxMaxPages
-	}
 	pageSize := req.PageSize
 	if pageSize <= 0 {
 		pageSize = defaultPageSize
@@ -121,7 +113,6 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 		Provider:  providerName,
 		Status:    ProgressRunning,
 		StartedAt: startedAt,
-		MaxPages:  maxPages,
 	}
 	report := func() {
 		progress.Fetched = result.Fetched
@@ -138,7 +129,19 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 	report()
 
 	cursor := strings.TrimSpace(req.Cursor)
-	for page := 0; page < maxPages; page++ {
+	seenCursors := make(map[string]bool)
+	for page := 0; ; page++ {
+		if page >= maxCollectPages {
+			result.addError(fmt.Sprintf("达到单次采集安全上限 %d 页，已停止", maxCollectPages))
+			break
+		}
+		if cursor != "" {
+			if seenCursors[cursor] {
+				result.addError("上游分页游标重复，已停止")
+				break
+			}
+			seenCursors[cursor] = true
+		}
 		progress.Page = page + 1
 		progress.PageItems = 0
 		progress.Current = ""
@@ -159,6 +162,9 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 		}
 		result.Pages++
 		result.Fetched += len(pageData.Items)
+		if pageData.Total > 0 {
+			progress.Total = pageData.Total
+		}
 		progress.PageItems = len(pageData.Items)
 		report()
 
@@ -212,10 +218,15 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 
 		progress.Current = ""
 		report()
-		if !pageData.HasMore || strings.TrimSpace(pageData.NextCursor) == "" {
+		if !pageData.HasMore {
 			break
 		}
-		cursor = pageData.NextCursor
+		nextCursor := strings.TrimSpace(pageData.NextCursor)
+		if nextCursor == "" || nextCursor == cursor {
+			result.addError("上游分页游标没有前进，已停止")
+			break
+		}
+		cursor = nextCursor
 	}
 
 	progress.Status = ProgressOK

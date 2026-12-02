@@ -151,11 +151,18 @@ func (p *CrabProvider) FetchPage(ctx context.Context, req PageRequest) (Page, er
 	}
 
 	nextIndex := startIndex + len(resp.Data)
-	hasMore := resp.Meta.Total > 0 && nextIndex <= resp.Meta.Total && len(resp.Data) > 0
+	hasMore := len(resp.Data) > 0
+	if resp.Meta.Total > 0 {
+		hasMore = hasMore && nextIndex <= resp.Meta.Total
+	} else {
+		// 上游没有返回 total 时，以「返回满一页」判断还有下一页。
+		hasMore = hasMore && len(resp.Data) >= limit
+	}
 	return Page{
 		Items:      items,
 		NextCursor: strconv.Itoa(nextIndex),
 		HasMore:    hasMore,
+		Total:      resp.Meta.Total,
 	}, nil
 }
 

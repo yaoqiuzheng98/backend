@@ -67,22 +67,18 @@
               <div class="form-text">采集结果写入该用户；后台列表不受此限制。</div>
             </div>
 
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-4">
               <label class="form-label">请求间隔（ms）</label>
               <input class="form-control form-control-sm" type="number" min="0" name="request_interval_ms" value="{{.RequestIntervalMS}}">
             </div>
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-4">
               <label class="form-label">每页条数</label>
               <input class="form-control form-control-sm" type="number" min="1" max="50" name="page_size" value="{{.PageSize}}">
             </div>
-            <div class="col-6 col-md-3">
-              <label class="form-label">最大页数</label>
-              <input class="form-control form-control-sm" type="number" min="1" max="20" name="max_pages" value="{{.MaxPages}}">
-            </div>
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-4">
               <label class="form-label">平台</label>
               <input class="form-control form-control-sm" type="number" name="platform" value="{{.Platform}}">
-              <div class="form-text">1=小红书</div>
+              <div class="form-text">1=小红书；任务会按筛选条件抓完全部列表页。</div>
             </div>
 
             <div class="col-12 col-md-4">
@@ -185,7 +181,7 @@
 
           const status = progress.status || '';
           const page = Number(progress.page || 0);
-          const maxPages = Number(progress.max_pages || 0);
+          const total = Number(progress.total || 0);
           const statusEl = box.querySelector('.collector-progress__status');
           const pagesEl = box.querySelector('.collector-progress__pages');
           const bar = box.querySelector('.collector-progress__bar');
@@ -196,18 +192,22 @@
           statusEl.className = 'fw-semibold collector-progress__status ' +
             (statusClasses[status] || 'text-muted');
 
-          pagesEl.textContent = page > 0 && maxPages > 0 ? '第 ' + page + ' / ' + maxPages + ' 页' : '';
+          const pageParts = [];
+          if (page > 0) pageParts.push('第 ' + page + ' 页');
+          if (total > 0) pageParts.push('总数 ' + total);
+          pagesEl.textContent = pageParts.join(' · ');
 
           let percent = 0;
           if (status === 'running') {
             const fetched = Number(progress.fetched || 0);
             const processed = Number(progress.created || 0) +
               Number(progress.updated || 0) + Number(progress.failed || 0);
-            const itemFraction = fetched > 0 ? Math.min(1, processed / fetched) : 0;
-            const fraction = maxPages > 0
-              ? (Math.max(page - 1, 0) + itemFraction) / maxPages
-              : itemFraction;
-            percent = Math.min(95, Math.round(fraction * 100));
+            if (total > 0) {
+              percent = Math.min(95, Math.round((processed / total) * 100));
+            } else {
+              const itemFraction = fetched > 0 ? Math.min(1, processed / fetched) : 0;
+              percent = Math.min(95, Math.round(itemFraction * 100));
+            }
           } else if (status) {
             percent = 100;
           }

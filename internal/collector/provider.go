@@ -51,6 +51,7 @@ type Page struct {
 	Items      []Draft
 	NextCursor string
 	HasMore    bool
+	Total      int
 }
 
 // Provider 是一个通告来源。新增供应商只需要实现 Name + FetchPage。

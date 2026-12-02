@@ -18,7 +18,7 @@ type Progress struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 
 	Page      int `json:"page"`
-	MaxPages  int `json:"max_pages"`
+	Total     int `json:"total"`
 	PageItems int `json:"page_items"`
 
 	Fetched int `json:"fetched"`

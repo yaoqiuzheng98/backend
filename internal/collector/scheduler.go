@@ -95,10 +95,6 @@ func (s *Scheduler) Reload(ctx context.Context) error {
 
 // Trigger 异步启动一次采集，立即返回；任务状态由 TaskStore 记录。
 func (s *Scheduler) Trigger(task Task) error {
-	maxPages := task.MaxPages
-	if maxPages <= 0 {
-		maxPages = 1
-	}
 	now := time.Now().UTC()
 
 	s.mu.Lock()
@@ -111,7 +107,6 @@ func (s *Scheduler) Trigger(task Task) error {
 		Provider:  task.Provider,
 		Status:    ProgressRunning,
 		StartedAt: now,
-		MaxPages:  maxPages,
 	}
 	s.mu.Unlock()
 
@@ -133,10 +128,6 @@ func (s *Scheduler) run(task Task) {
 	if owner == "" {
 		owner = "admin"
 	}
-	maxPages := task.MaxPages
-	if maxPages <= 0 {
-		maxPages = 1
-	}
 	pageSize := task.PageSize
 	if pageSize <= 0 {
 		pageSize = 20
@@ -144,7 +135,6 @@ func (s *Scheduler) run(task Task) {
 
 	result, err := s.collector.Collect(ctx, owner, Request{
 		Provider:  task.Provider,
-		MaxPages:  maxPages,
 		PageSize:  pageSize,
 		TaskTypes: task.TaskTypes,
 		Progress: func(progress Progress) {
@@ -197,9 +187,6 @@ func (s *Scheduler) finishProgress(provider string, result Result, err error, me
 	}
 	if progress.StartedAt.IsZero() {
 		progress.StartedAt = time.Now().UTC()
-	}
-	if progress.MaxPages <= 0 {
-		progress.MaxPages = 1
 	}
 	progress.Fetched = result.Fetched
 	progress.Created = result.Created

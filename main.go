@@ -135,7 +135,6 @@ func main() {
 			OwnerOpenID:       cfg.Crab.OwnerOpenID,
 			RequestIntervalMS: cfg.Crab.RequestIntervalMS,
 			PageSize:          cfg.Crab.PageSize,
-			MaxPages:          cfg.Crab.MaxPages,
 			Platform:          cfg.Crab.Platform,
 			Tag:               cfg.Crab.Tag,
 			TaskTypes:         cfg.Crab.TaskTypes,

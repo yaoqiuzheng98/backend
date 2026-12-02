@@ -43,7 +43,6 @@ base_url = "https://api.crabindex.com/v3"
 token = ""
 timeout_seconds = 15
 page_size = 20
-max_pages = 1
 task_types = [1, 2, 3]
 # platform 1=小红书；tag 为空表示不筛选标签
 platform = 1

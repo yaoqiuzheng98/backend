@@ -23,7 +23,6 @@ type Task struct {
 	OwnerOpenID       string        `bson:"owner_openid" json:"owner_openid"`
 	RequestIntervalMS int           `bson:"request_interval_ms" json:"request_interval_ms"`
 	PageSize          int           `bson:"page_size" json:"page_size"`
-	MaxPages          int           `bson:"max_pages" json:"max_pages"`
 	Platform          int           `bson:"platform" json:"platform"`
 	Tag               string        `bson:"tag,omitempty" json:"tag"`
 	TaskTypes         []int         `bson:"task_types" json:"task_types"`
@@ -52,6 +51,13 @@ func (s *TaskStore) EnsureIndexes(ctx context.Context) error {
 	})
 	if err != nil {
 		return fmt.Errorf("create collector task index: %w", err)
+	}
+	// max_pages 已废弃：任务现在始终按筛选条件抓完整个列表。
+	if _, err := s.collection.UpdateMany(ctx,
+		bson.M{"max_pages": bson.M{"$exists": true}},
+		bson.M{"$unset": bson.M{"max_pages": ""}},
+	); err != nil {
+		return fmt.Errorf("remove legacy collector max_pages: %w", err)
 	}
 	return nil
 }
@@ -95,12 +101,12 @@ func (s *TaskStore) Save(ctx context.Context, task *Task) error {
 				"owner_openid":        task.OwnerOpenID,
 				"request_interval_ms": task.RequestIntervalMS,
 				"page_size":           task.PageSize,
-				"max_pages":           task.MaxPages,
 				"platform":            task.Platform,
 				"tag":                 task.Tag,
 				"task_types":          task.TaskTypes,
 				"updated_at":          task.UpdatedAt,
 			},
+			"$unset": bson.M{"max_pages": ""},
 		},
 		options.UpdateOne().SetUpsert(true),
 	)
