@@ -208,17 +208,27 @@ func (s *Service) Update(ctx context.Context, owner, id string, input UpdateInpu
 	return account.Public(), nil
 }
 
-// Archive 将账号标记为已归档，保留历史日程和报名引用。
-func (s *Service) Archive(ctx context.Context, owner, id string) error {
+// Delete 物理删除账号，并清理头像二进制。
+// 报名和日程记录由调用方在删除账号前清理。
+func (s *Service) Delete(ctx context.Context, owner, id string) error {
 	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(id))
 	if err != nil {
 		return ErrNotFound
 	}
 
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if _, err := s.store.Update(queryCtx, owner, objectID, bson.M{"status": "archived"}); err != nil {
+	item, err := s.store.Delete(queryCtx, owner, objectID)
+	cancel()
+	if err != nil {
 		return err
+	}
+
+	if s.avatars != nil && !item.AvatarFileID.IsZero() {
+		avatarCtx, cancelAvatar := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancelAvatar()
+		if err := s.avatars.Delete(avatarCtx, item.AvatarFileID); err != nil {
+			log.Printf("[account] delete avatar %s: %v", item.AvatarFileID.Hex(), err)
+		}
 	}
 	return nil
 }

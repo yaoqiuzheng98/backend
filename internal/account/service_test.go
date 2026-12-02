@@ -29,6 +29,7 @@ type fakeStore struct {
 	existing  *Account
 	getItem   *Account
 	inserted  *Account
+	deleted   *Account
 	list      []Account
 	matched   MatchQuery
 	active    bool
@@ -94,6 +95,15 @@ func (f *fakeStore) Get(_ context.Context, _ string, id bson.ObjectID) (*Account
 	return f.getItem, nil
 }
 
+func (f *fakeStore) Delete(_ context.Context, _ string, id bson.ObjectID) (*Account, error) {
+	if f.getItem == nil || f.getItem.ID != id {
+		return nil, ErrNotFound
+	}
+	item := *f.getItem
+	f.deleted = &item
+	return &item, nil
+}
+
 func (f *fakeStore) Update(_ context.Context, _ string, id bson.ObjectID, fields bson.M) (*Account, error) {
 	if f.getItem == nil || f.getItem.ID != id {
 		return nil, ErrNotFound
@@ -146,8 +156,9 @@ func (f *fakeAvatarStore) Get(_ context.Context, _ bson.ObjectID) (*Avatar, erro
 	return nil, ErrAvatarNotFound
 }
 
-func (f *fakeAvatarStore) Delete(_ context.Context, _ bson.ObjectID) error {
+func (f *fakeAvatarStore) Delete(_ context.Context, id bson.ObjectID) error {
 	f.deleted = true
+	f.id = id
 	return nil
 }
 
@@ -372,23 +383,28 @@ func TestListNormalizesPaginationAndHidesToken(t *testing.T) {
 	}
 }
 
-func TestArchiveAccount(t *testing.T) {
+func TestDeleteAccount(t *testing.T) {
 	id := bson.NewObjectID()
-	store := &fakeStore{getItem: &Account{ID: id, Name: "待删除", Status: "active"}}
-	service := NewService(store, nil, nil)
+	avatarID := bson.NewObjectID()
+	store := &fakeStore{getItem: &Account{ID: id, Name: "待删除", Status: "active", AvatarFileID: avatarID}}
+	avatars := &fakeAvatarStore{}
+	service := NewService(store, nil, avatars)
 
-	if err := service.Archive(context.Background(), "owner-a", id.Hex()); err != nil {
-		t.Fatalf("Archive: %v", err)
+	if err := service.Delete(context.Background(), "owner-a", id.Hex()); err != nil {
+		t.Fatalf("Delete: %v", err)
 	}
-	if store.getItem.Status != "archived" {
-		t.Fatalf("status = %q, want archived", store.getItem.Status)
+	if store.deleted == nil || store.deleted.ID != id {
+		t.Fatalf("deleted = %+v", store.deleted)
+	}
+	if !avatars.deleted || avatars.id != avatarID {
+		t.Fatalf("avatar deleted=%v id=%s", avatars.deleted, avatars.id.Hex())
 	}
 
-	if err := service.Archive(context.Background(), "owner-a", "bad-id"); !errors.Is(err, ErrNotFound) {
+	if err := service.Delete(context.Background(), "owner-a", "bad-id"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("invalid id err = %v, want ErrNotFound", err)
 	}
 	missing := bson.NewObjectID()
-	if err := service.Archive(context.Background(), "owner-a", missing.Hex()); !errors.Is(err, ErrNotFound) {
+	if err := service.Delete(context.Background(), "owner-a", missing.Hex()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing id err = %v, want ErrNotFound", err)
 	}
 }

@@ -37,6 +37,7 @@ type RegistrationStore interface {
 	Counts(ctx context.Context, announcementID bson.ObjectID, owner string) (RegistrationCounts, error)
 	CountAll(ctx context.Context, announcementID bson.ObjectID) (int64, error)
 	Complete(ctx context.Context, owner string, announcementID bson.ObjectID) (int64, error)
+	DeleteByAccount(ctx context.Context, owner string, accountID bson.ObjectID) (int64, error)
 	ListSchedules(ctx context.Context, owner string) ([]RegistrationSchedule, error)
 }
 
@@ -205,6 +206,18 @@ func (s *MongoRegistrationStore) Complete(ctx context.Context, owner string, ann
 		return 0, fmt.Errorf("complete registrations: %w", err)
 	}
 	return result.ModifiedCount, nil
+}
+
+// DeleteByAccount 删除某个账号的全部报名记录，日程随报名记录一起消失。
+func (s *MongoRegistrationStore) DeleteByAccount(ctx context.Context, owner string, accountID bson.ObjectID) (int64, error) {
+	result, err := s.collection.DeleteMany(ctx, bson.M{
+		"owner_openid": owner,
+		"account_id":   accountID,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete registrations by account: %w", err)
+	}
+	return result.DeletedCount, nil
 }
 
 // ListSchedules 返回当前用户的报名日程，已移除的私有通告不再出现在日程里。

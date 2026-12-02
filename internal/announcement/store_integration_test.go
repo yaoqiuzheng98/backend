@@ -432,6 +432,39 @@ func TestMongoListBudgetSort(t *testing.T) {
 	}
 }
 
+// TestMongoDeleteRegistrationsByAccount 验证删账号时只清理该账号的报名记录。
+func TestMongoDeleteRegistrationsByAccount(t *testing.T) {
+	client := testMongo(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	db := testDatabase(t, client, "assistant_registration_delete_test")
+	store := NewMongoRegistrationStore(db)
+	now := time.Now().UTC()
+	accountA := bson.NewObjectID()
+	accountB := bson.NewObjectID()
+	docs := []interface{}{
+		bson.M{"announcement_id": bson.NewObjectID(), "owner_openid": "user-a", "account_id": accountA, "status": StatusRegistered, "scheduled_at": now, "registered_at": now, "created_at": now, "updated_at": now},
+		bson.M{"announcement_id": bson.NewObjectID(), "owner_openid": "user-a", "account_id": accountA, "status": StatusCompleted, "scheduled_at": now, "registered_at": now, "created_at": now, "updated_at": now},
+		bson.M{"announcement_id": bson.NewObjectID(), "owner_openid": "user-a", "account_id": accountB, "status": StatusRegistered, "scheduled_at": now, "registered_at": now, "created_at": now, "updated_at": now},
+		bson.M{"announcement_id": bson.NewObjectID(), "owner_openid": "user-b", "account_id": accountA, "status": StatusRegistered, "scheduled_at": now, "registered_at": now, "created_at": now, "updated_at": now},
+	}
+	if _, err := db.Collection("registrations").InsertMany(ctx, docs); err != nil {
+		t.Fatalf("insert registrations: %v", err)
+	}
+
+	deleted, err := store.DeleteByAccount(ctx, "user-a", accountA)
+	if err != nil {
+		t.Fatalf("delete registrations: %v", err)
+	}
+	if deleted != 2 {
+		t.Fatalf("deleted = %d, want 2", deleted)
+	}
+	if remaining, err := db.Collection("registrations").CountDocuments(ctx, bson.M{}); err != nil || remaining != 2 {
+		t.Fatalf("remaining = %d, err = %v, want 2", remaining, err)
+	}
+}
+
 // TestMongoUpsertCollectedShared 需要本地 Mongo；连不上自动 Skip。
 func TestMongoUpsertCollectedShared(t *testing.T) {
 	client := testMongo(t)

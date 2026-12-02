@@ -54,7 +54,7 @@ func New(cfg *config.Config, store *db.Store, authService *auth.Service, account
 	api.POST("/accounts/import", s.importAccount)
 	api.GET("/accounts/:id", s.getAccount)
 	api.PATCH("/accounts/:id", s.updateAccount)
-	api.POST("/accounts/:id/archive", s.archiveAccount)
+	api.DELETE("/accounts/:id", s.deleteAccount)
 	api.GET("/announcements", s.listAnnouncements)
 	api.GET("/announcements/:id", s.getAnnouncement)
 	api.GET("/announcements/:id/matches", s.matchAnnouncement)

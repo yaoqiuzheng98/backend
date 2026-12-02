@@ -87,17 +87,31 @@ func (s *Server) updateAccount(c *gin.Context) {
 	ok(c, accountItem)
 }
 
-func (s *Server) archiveAccount(c *gin.Context) {
-	if err := s.accounts.Archive(c.Request.Context(), currentOpenID(c), c.Param("id")); err != nil {
+func (s *Server) deleteAccount(c *gin.Context) {
+	objectID, err := bson.ObjectIDFromHex(c.Param("id"))
+	if err != nil {
+		fail(c, http.StatusNotFound, "账号不存在")
+		return
+	}
+	owner := currentOpenID(c)
+	id := objectID.Hex()
+
+	// 先清理报名和日程，再删除账号；任一步失败都可以重试。
+	if _, err := s.announcements.DeleteRegistrationsForAccount(c.Request.Context(), owner, id); err != nil {
+		log.Printf("[xhs-pool] delete registrations for account %s: %v", id, err)
+		fail(c, http.StatusInternalServerError, "删除账号失败")
+		return
+	}
+	if err := s.accounts.Delete(c.Request.Context(), owner, id); err != nil {
 		if errors.Is(err, account.ErrNotFound) {
 			fail(c, http.StatusNotFound, "账号不存在")
 			return
 		}
-		log.Printf("[xhs-pool] archive account %q: %v", c.Param("id"), err)
+		log.Printf("[xhs-pool] delete account %s: %v", id, err)
 		fail(c, http.StatusInternalServerError, "删除账号失败")
 		return
 	}
-	ok(c, gin.H{"id": strings.ToLower(strings.TrimSpace(c.Param("id")))})
+	ok(c, gin.H{"id": id})
 }
 
 func (s *Server) listAccounts(c *gin.Context) {

@@ -25,6 +25,7 @@ type Store interface {
 	FindByIDs(ctx context.Context, owner string, ids []bson.ObjectID) ([]Account, error)
 	Get(ctx context.Context, owner string, id bson.ObjectID) (*Account, error)
 	Update(ctx context.Context, owner string, id bson.ObjectID, fields bson.M) (*Account, error)
+	Delete(ctx context.Context, owner string, id bson.ObjectID) (*Account, error)
 }
 
 type MongoStore struct {
@@ -262,6 +263,19 @@ func (s *MongoStore) Get(ctx context.Context, owner string, id bson.ObjectID) (*
 		return nil, fmt.Errorf("get account: %w", err)
 	}
 	return &account, nil
+}
+
+// Delete 物理删除账号并返回被删除的数据，用于清理头像。
+func (s *MongoStore) Delete(ctx context.Context, owner string, id bson.ObjectID) (*Account, error) {
+	var item Account
+	err := s.collection.FindOneAndDelete(ctx, bson.M{"_id": id, "owner_openid": owner}).Decode(&item)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("delete account: %w", err)
+	}
+	return &item, nil
 }
 
 func (s *MongoStore) Update(ctx context.Context, owner string, id bson.ObjectID, fields bson.M) (*Account, error) {

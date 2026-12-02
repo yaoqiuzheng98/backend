@@ -320,6 +320,23 @@ func (f *fakeRegistrationStore) Complete(_ context.Context, owner string, announ
 	return completed, nil
 }
 
+func (f *fakeRegistrationStore) DeleteByAccount(_ context.Context, owner string, accountID bson.ObjectID) (int64, error) {
+	if f.err != nil {
+		return 0, f.err
+	}
+	kept := make([]Registration, 0, len(f.items))
+	var deleted int64
+	for _, item := range f.items {
+		if item.OwnerOpenID == owner && item.AccountID == accountID {
+			deleted++
+			continue
+		}
+		kept = append(kept, item)
+	}
+	f.items = kept
+	return deleted, nil
+}
+
 func (f *fakeRegistrationStore) ListSchedules(_ context.Context, _ string) ([]RegistrationSchedule, error) {
 	if f.err != nil {
 		return nil, f.err

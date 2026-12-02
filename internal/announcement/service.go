@@ -483,6 +483,17 @@ func (s *Service) UserRegistrations(ctx context.Context, owner, announcementID s
 	return s.registrations.ListByAnnouncement(queryCtx, objectID, owner)
 }
 
+// DeleteRegistrationsForAccount 删除某个账号的全部报名和日程记录。
+func (s *Service) DeleteRegistrationsForAccount(ctx context.Context, owner, accountID string) (int64, error) {
+	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(accountID))
+	if err != nil {
+		return 0, ErrRegistrationNotFound
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return s.registrations.DeleteByAccount(queryCtx, owner, objectID)
+}
+
 func (s *Service) ListRegistrationSchedules(ctx context.Context, owner string) ([]RegistrationSchedule, error) {
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
