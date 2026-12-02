@@ -50,8 +50,6 @@ func (s *Store) Close(ctx context.Context) error {
 
 // EnsureIndexes 幂等创建索引。新增索引前先确认历史数据没有重复值。
 func EnsureIndexes(ctx context.Context, s *Store) error {
-	ttl := int32(90 * 24 * 60 * 60)
-
 	// 用户隔离后 red_id / user_id 唯一性按 owner_openid 分组。
 	// 旧的全局唯一索引必须先删除，否则不同用户无法导入同一个小红书号。
 	if err := dropIndexIfExists(ctx, s.Database.Collection("accounts"), "red_id_1"); err != nil {
@@ -106,12 +104,6 @@ func EnsureIndexes(ctx context.Context, s *Store) error {
 					{Key: "status", Value: 1},
 					{Key: "category", Value: 1},
 				},
-			},
-		},
-		{
-			collection: "schedules",
-			index: mongo.IndexModel{
-				Keys: bson.D{{Key: "publish_at", Value: 1}},
 			},
 		},
 		{
@@ -203,13 +195,6 @@ func EnsureIndexes(ctx context.Context, s *Store) error {
 			index: mongo.IndexModel{
 				Keys:    bson.D{{Key: "expires_at", Value: 1}},
 				Options: options.Index().SetExpireAfterSeconds(0),
-			},
-		},
-		{
-			collection: "sync_logs",
-			index: mongo.IndexModel{
-				Keys:    bson.D{{Key: "at", Value: 1}},
-				Options: options.Index().SetExpireAfterSeconds(ttl),
 			},
 		},
 	}

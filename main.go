@@ -61,6 +61,13 @@ func main() {
 	}
 	cancelMigrate()
 
+	legacyCtx, cancelLegacy := context.WithTimeout(context.Background(), 30*time.Second)
+	if err := db.DropLegacyCollections(legacyCtx, store.Database); err != nil {
+		cancelLegacy()
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+	cancelLegacy()
+
 	rawCtx, cancelRaw := context.WithTimeout(context.Background(), 60*time.Second)
 	if err := announcement.MigrateAnnouncementRaw(rawCtx, store.Database); err != nil {
 		cancelRaw()
