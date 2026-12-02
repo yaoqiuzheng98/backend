@@ -121,6 +121,9 @@ func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([
 	if format := strings.TrimSpace(query.ContentFormat); format != "" && format != "all" {
 		filter["content_format"] = format
 	}
+	if region := strings.TrimSpace(query.Region); region != "" && region != "all" && region != "全部" && region != "全国" {
+		appendAnd(filter, bson.M{"city": bson.M{"$regex": matchValuePattern(region), "$options": "i"}})
+	}
 	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
 		pattern := bson.M{"$regex": regexp.QuoteMeta(keyword), "$options": "i"}
 		appendAnd(filter, bson.M{"$or": []bson.M{
@@ -150,7 +153,7 @@ func appendAnd(filter bson.M, condition bson.M) {
 	filter["$and"] = append(existing, condition)
 }
 
-// AdminList 后台全量列表，支持供应商/标题/地区/赛道/状态/归属用户筛选。
+// AdminList 后台全量列表，支持供应商/标题/地区/赛道/归属用户筛选。
 func (s *MongoStore) AdminList(ctx context.Context, query AdminListQuery) ([]ListRow, int64, error) {
 	if query.Page < 1 {
 		query.Page = 1
@@ -183,10 +186,8 @@ func (s *MongoStore) AdminList(ctx context.Context, query AdminListQuery) ([]Lis
 	if category := strings.TrimSpace(query.Category); category != "" {
 		filter["category"] = bson.M{"$regex": regexp.QuoteMeta(category), "$options": "i"}
 	}
-	if query.Status != StatusRemoved {
-		filter["removed_at"] = nil
-	}
-	return s.aggregate(ctx, "", filter, query.Status, "", query.Page, query.PageSize)
+	filter["removed_at"] = nil
+	return s.aggregate(ctx, "", filter, "", "", query.Page, query.PageSize)
 }
 
 // aggregate 把通告和报名汇总一起查出来。

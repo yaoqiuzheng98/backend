@@ -266,7 +266,6 @@ type announcementFilter struct {
 	Keyword  string
 	City     string
 	Category string
-	Status   string
 	Owner    string
 }
 
@@ -276,7 +275,6 @@ func (h *Handler) announcementsPage(c *gin.Context) {
 		Keyword:  strings.TrimSpace(c.Query("keyword")),
 		City:     strings.TrimSpace(c.Query("city")),
 		Category: strings.TrimSpace(c.Query("category")),
-		Status:   strings.TrimSpace(c.Query("status")),
 		Owner:    strings.TrimSpace(c.Query("owner")),
 	}
 	_, _, pager := adminweb.ParsePager(c, 20)
@@ -285,7 +283,6 @@ func (h *Handler) announcementsPage(c *gin.Context) {
 		Keyword:  filter.Keyword,
 		City:     filter.City,
 		Category: filter.Category,
-		Status:   filter.Status,
 		Owner:    filter.Owner,
 		Page:     pager.Page,
 		PageSize: pager.Size,
@@ -652,9 +649,6 @@ func filterQuery(filter announcementFilter) template.URL {
 	}
 	if filter.Category != "" {
 		values.Set("category", filter.Category)
-	}
-	if filter.Status != "" {
-		values.Set("status", filter.Status)
 	}
 	if filter.Owner != "" {
 		values.Set("owner", filter.Owner)

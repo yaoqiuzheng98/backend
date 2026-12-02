@@ -86,6 +86,10 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 	if strings.EqualFold(contentFormat, "all") || contentFormat == "全部" {
 		contentFormat = ""
 	}
+	region := strings.TrimSpace(c.Query("region"))
+	if strings.EqualFold(region, "all") || region == "全部" || region == "全国" {
+		region = ""
+	}
 
 	owner := currentOpenID(c)
 	matchableParam := strings.ToLower(strings.TrimSpace(c.Query("matchable")))
@@ -113,6 +117,7 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 		Status:        status,
 		Visibility:    visibility,
 		ContentFormat: contentFormat,
+		Region:        region,
 		Sort:          sortBy,
 		Matchable:     matchable,
 		MatchAccounts: matchAccounts,

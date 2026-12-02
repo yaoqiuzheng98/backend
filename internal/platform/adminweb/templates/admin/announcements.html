@@ -45,16 +45,6 @@
         </select>
       </div>
       <div class="col-6 col-md-2">
-        <label class="form-label small mb-1">状态</label>
-        <select class="form-select form-select-sm" name="status">
-          <option value="">全部</option>
-          <option value="unregistered" {{if eq .Data.Filter.Status "unregistered"}}selected{{end}}>未报名</option>
-          <option value="registered" {{if eq .Data.Filter.Status "registered"}}selected{{end}}>已报名</option>
-          <option value="completed" {{if eq .Data.Filter.Status "completed"}}selected{{end}}>已完成</option>
-          <option value="removed" {{if eq .Data.Filter.Status "removed"}}selected{{end}}>已移除</option>
-        </select>
-      </div>
-      <div class="col-6 col-md-2">
         <label class="form-label small mb-1">归属 openid</label>
         <input class="form-control form-control-sm" name="owner" value="{{.Data.Filter.Owner}}" placeholder="全部">
       </div>
@@ -75,12 +65,11 @@
         <div class="announcement-card__cover announcement-card__cover--empty">暂无图片</div>
         {{end}}
         <div class="card-body pb-2">
-          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+          <div class="d-flex align-items-start gap-2 mb-2">
             <span>
               <span class="badge text-bg-light border">{{sourceLabel .Source}}</span>
               <span class="badge text-bg-light border">{{if eq .Visibility "public"}}共享{{else}}私有{{end}}</span>
             </span>
-            <span class="badge {{statusClass .Status}}">{{statusLabel .Status}}</span>
           </div>
           <div class="announcement-card__title fw-semibold">{{.Title}}</div>
           <div class="small text-muted mt-2">

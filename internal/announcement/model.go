@@ -237,6 +237,7 @@ type ListQuery struct {
 	Status        string
 	Visibility    string
 	ContentFormat string
+	Region        string
 	Sort          string
 	Matchable     bool
 	MatchAccounts []MatchAccount
@@ -257,7 +258,6 @@ type AdminListQuery struct {
 	Keyword  string
 	City     string
 	Category string
-	Status   string
 	Owner    string
 	Page     int
 	PageSize int
