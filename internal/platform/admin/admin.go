@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -286,13 +287,31 @@ func (h *Handler) announcementsPage(c *gin.Context) {
 	}
 	pager.Total = result.Total
 	pager.Query = filterQuery(filter)
+
+	cityOptions, cityErr := h.taxonomies.Names(c.Request.Context(), taxonomy.KindRegion)
+	if cityErr != nil {
+		adminweb.SetFlash(c, "加载地区选项失败: "+cityErr.Error())
+	}
+	if filter.City != "" && !slices.Contains(cityOptions, filter.City) {
+		cityOptions = append(cityOptions, filter.City)
+	}
+	categoryOptions, categoryErr := h.taxonomies.Names(c.Request.Context(), taxonomy.KindCategory)
+	if categoryErr != nil {
+		adminweb.SetFlash(c, "加载赛道选项失败: "+categoryErr.Error())
+	}
+	if filter.Category != "" && !slices.Contains(categoryOptions, filter.Category) {
+		categoryOptions = append(categoryOptions, filter.Category)
+	}
+
 	h.render(c, "admin/announcements", adminweb.Page{
 		Title: "通告列表",
 		Data: gin.H{
-			"Items":  result.Items,
-			"Total":  result.Total,
-			"Pager":  pager,
-			"Filter": filter,
+			"Items":           result.Items,
+			"Total":           result.Total,
+			"Pager":           pager,
+			"Filter":          filter,
+			"CityOptions":     cityOptions,
+			"CategoryOptions": categoryOptions,
 		},
 	})
 }

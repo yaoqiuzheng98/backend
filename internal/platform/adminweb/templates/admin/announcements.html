@@ -28,11 +28,21 @@
       </div>
       <div class="col-6 col-md-2">
         <label class="form-label small mb-1">地区</label>
-        <input class="form-control form-control-sm" name="city" value="{{.Data.Filter.City}}" placeholder="如 上海">
+        <select class="form-select form-select-sm" name="city">
+          <option value="">全部</option>
+          {{range .Data.CityOptions}}
+          <option value="{{.}}" {{if eq $.Data.Filter.City .}}selected{{end}}>{{.}}</option>
+          {{end}}
+        </select>
       </div>
       <div class="col-6 col-md-2">
         <label class="form-label small mb-1">赛道</label>
-        <input class="form-control form-control-sm" name="category" value="{{.Data.Filter.Category}}" placeholder="如 母婴">
+        <select class="form-select form-select-sm" name="category">
+          <option value="">全部</option>
+          {{range .Data.CategoryOptions}}
+          <option value="{{.}}" {{if eq $.Data.Filter.Category .}}selected{{end}}>{{.}}</option>
+          {{end}}
+        </select>
       </div>
       <div class="col-6 col-md-2">
         <label class="form-label small mb-1">状态</label>
