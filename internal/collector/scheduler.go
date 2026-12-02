@@ -209,7 +209,7 @@ func (s *Scheduler) finishProgress(provider string, result Result, err error, me
 	case err != nil:
 		progress.Status = ProgressFailed
 		progress.Message = err.Error()
-	case result.Failed > 0:
+	case result.Failed > 0 || len(result.Errors) > 0:
 		progress.Status = ProgressPartial
 		progress.Message = message
 	default:

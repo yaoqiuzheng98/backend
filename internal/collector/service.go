@@ -219,7 +219,7 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 	}
 
 	progress.Status = ProgressOK
-	if result.Failed > 0 {
+	if result.Failed > 0 || len(result.Errors) > 0 {
 		progress.Status = ProgressPartial
 	}
 	now := time.Now().UTC()

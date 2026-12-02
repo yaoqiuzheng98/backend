@@ -117,7 +117,7 @@ func (s *TaskStore) UpdateRun(ctx context.Context, provider string, result Resul
 	if errMsg != "" {
 		status = "failed"
 		message = errMsg
-	} else if result.Failed > 0 {
+	} else if result.Failed > 0 || len(result.Errors) > 0 {
 		status = "partial"
 	}
 	_, err := s.collection.UpdateOne(ctx, bson.M{"provider": provider}, bson.M{

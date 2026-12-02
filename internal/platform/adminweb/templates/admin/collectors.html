@@ -200,7 +200,14 @@
 
           let percent = 0;
           if (status === 'running') {
-            percent = maxPages > 0 ? Math.min(95, Math.round((page / maxPages) * 100)) : 5;
+            const fetched = Number(progress.fetched || 0);
+            const processed = Number(progress.created || 0) +
+              Number(progress.updated || 0) + Number(progress.failed || 0);
+            const itemFraction = fetched > 0 ? Math.min(1, processed / fetched) : 0;
+            const fraction = maxPages > 0
+              ? (Math.max(page - 1, 0) + itemFraction) / maxPages
+              : itemFraction;
+            percent = Math.min(95, Math.round(fraction * 100));
           } else if (status) {
             percent = 100;
           }
