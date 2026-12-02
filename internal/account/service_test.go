@@ -116,6 +116,9 @@ func (f *fakeStore) Update(_ context.Context, _ string, id bson.ObjectID, fields
 	if value, ok := fields["note"].(string); ok {
 		f.getItem.Note = value
 	}
+	if value, ok := fields["status"].(string); ok {
+		f.getItem.Status = value
+	}
 	return f.getItem, nil
 }
 
@@ -366,6 +369,27 @@ func TestListNormalizesPaginationAndHidesToken(t *testing.T) {
 	}
 	if out.Items[0].ID != id.Hex() {
 		t.Fatalf("public ID = %q, want %q", out.Items[0].ID, id.Hex())
+	}
+}
+
+func TestArchiveAccount(t *testing.T) {
+	id := bson.NewObjectID()
+	store := &fakeStore{getItem: &Account{ID: id, Name: "待删除", Status: "active"}}
+	service := NewService(store, nil, nil)
+
+	if err := service.Archive(context.Background(), "owner-a", id.Hex()); err != nil {
+		t.Fatalf("Archive: %v", err)
+	}
+	if store.getItem.Status != "archived" {
+		t.Fatalf("status = %q, want archived", store.getItem.Status)
+	}
+
+	if err := service.Archive(context.Background(), "owner-a", "bad-id"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("invalid id err = %v, want ErrNotFound", err)
+	}
+	missing := bson.NewObjectID()
+	if err := service.Archive(context.Background(), "owner-a", missing.Hex()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing id err = %v, want ErrNotFound", err)
 	}
 }
 

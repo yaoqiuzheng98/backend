@@ -87,6 +87,19 @@ func (s *Server) updateAccount(c *gin.Context) {
 	ok(c, accountItem)
 }
 
+func (s *Server) archiveAccount(c *gin.Context) {
+	if err := s.accounts.Archive(c.Request.Context(), currentOpenID(c), c.Param("id")); err != nil {
+		if errors.Is(err, account.ErrNotFound) {
+			fail(c, http.StatusNotFound, "账号不存在")
+			return
+		}
+		log.Printf("[xhs-pool] archive account %q: %v", c.Param("id"), err)
+		fail(c, http.StatusInternalServerError, "删除账号失败")
+		return
+	}
+	ok(c, gin.H{"id": strings.ToLower(strings.TrimSpace(c.Param("id")))})
+}
+
 func (s *Server) listAccounts(c *gin.Context) {
 	result, err := s.accounts.List(c.Request.Context(), currentOpenID(c), account.ListQuery{
 		Keyword:  strings.TrimSpace(c.Query("keyword")),

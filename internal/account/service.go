@@ -208,6 +208,21 @@ func (s *Service) Update(ctx context.Context, owner, id string, input UpdateInpu
 	return account.Public(), nil
 }
 
+// Archive 将账号标记为已归档，保留历史日程和报名引用。
+func (s *Service) Archive(ctx context.Context, owner, id string) error {
+	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(id))
+	if err != nil {
+		return ErrNotFound
+	}
+
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := s.store.Update(queryCtx, owner, objectID, bson.M{"status": "archived"}); err != nil {
+		return err
+	}
+	return nil
+}
+
 func sanitizeAccountTags(tags []string) ([]string, error) {
 	out := make([]string, 0, len(tags))
 	seen := make(map[string]struct{}, len(tags))
