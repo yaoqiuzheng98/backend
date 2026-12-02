@@ -113,7 +113,7 @@ func TestCollectorCreatesNewDraftWithDetail(t *testing.T) {
 		t.Fatalf("upserts = %d", len(store.upserts))
 	}
 	item := store.upserts[0]
-	if item.ExternalID != "a" || item.Title != "详情标题" || item.Content != "详情正文" {
+	if item.ExternalID != "a" || item.Title != "详情标题" || item.ContentPreview != "详情正文" {
 		t.Fatalf("item = %+v", item)
 	}
 	if item.Source != "fake" || item.ExtractionStatus != "ok" || item.FansMin != 1000 {

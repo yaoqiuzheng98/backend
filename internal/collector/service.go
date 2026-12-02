@@ -210,6 +210,7 @@ func toCollectedInput(source string, draft Draft) announcement.CollectedInput {
 		Summary:       draft.Summary,
 		Tags:          draft.Tags,
 		Link:          draft.Link,
+		RawPayload:    draft.RawPayload,
 		PublishedAt:   draft.PublishedAt,
 	}
 }

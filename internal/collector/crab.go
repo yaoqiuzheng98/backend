@@ -371,6 +371,7 @@ func (p *CrabProvider) mapTask(ctx context.Context, task crabTask, needsDetail b
 		Summary:       summary,
 		Tags:          crabTags(task),
 		ImageURLs:     crabImageURLs(task),
+		RawPayload:    crabRawPayload(task),
 		PublishedAt:   publishedAt,
 		NeedsDetail:   needsDetail,
 	}
@@ -457,6 +458,18 @@ func crabAudience(task crabTask) string {
 		}
 	}
 	return strings.Join(dedupeStrings(audiences), "/")
+}
+
+func crabRawPayload(task crabTask) map[string]any {
+	data, err := json.Marshal(task)
+	if err != nil {
+		return nil
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil
+	}
+	return payload
 }
 
 func crabImageURLs(task crabTask) []string {

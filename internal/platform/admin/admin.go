@@ -2,6 +2,8 @@ package admin
 
 import (
 	"crypto/subtle"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -320,6 +322,17 @@ func (h *Handler) announcementDetailPage(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/admin/announcements")
 		return
 	}
+	raw, rawErr := h.announcements.GetRaw(c.Request.Context(), c.Param("id"))
+	if rawErr != nil && !errors.Is(rawErr, announcement.ErrRawNotFound) {
+		log.Printf("[xhs-pool] admin load raw announcement %s: %v", c.Param("id"), rawErr)
+	}
+	payloadJSON := ""
+	if raw != nil && len(raw.Payload) > 0 {
+		if data, err := json.MarshalIndent(raw.Payload, "", "  "); err == nil {
+			payloadJSON = string(data)
+		}
+	}
+
 	registrations, err := h.announcements.AdminRegistrations(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		adminweb.SetFlash(c, "加载报名记录失败: "+err.Error())
@@ -374,6 +387,8 @@ func (h *Handler) announcementDetailPage(c *gin.Context) {
 		Title: "通告详情",
 		Data: gin.H{
 			"Item":          item,
+			"Raw":           raw,
+			"PayloadJSON":   payloadJSON,
 			"Registrations": rows,
 			"Status":        counts.Status(item.RemovedAt),
 			"Counts":        counts,

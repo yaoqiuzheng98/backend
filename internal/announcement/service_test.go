@@ -26,6 +26,39 @@ func (f *fakeExtractor) ModelName() string {
 	return f.model
 }
 
+type fakeRawStore struct {
+	items map[bson.ObjectID]*AnnouncementRaw
+	err   error
+}
+
+func (f *fakeRawStore) EnsureIndexes(_ context.Context) error { return nil }
+
+func (f *fakeRawStore) Upsert(_ context.Context, item *AnnouncementRaw) error {
+	if f.err != nil {
+		return f.err
+	}
+	if f.items == nil {
+		f.items = make(map[bson.ObjectID]*AnnouncementRaw)
+	}
+	copyItem := *item
+	if copyItem.ID.IsZero() {
+		copyItem.ID = bson.NewObjectID()
+	}
+	f.items[item.AnnouncementID] = &copyItem
+	return nil
+}
+
+func (f *fakeRawStore) Get(_ context.Context, announcementID bson.ObjectID) (*AnnouncementRaw, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	if item, ok := f.items[announcementID]; ok {
+		copyItem := *item
+		return &copyItem, nil
+	}
+	return nil, ErrRawNotFound
+}
+
 type fakeNormalizer struct{}
 
 func (fakeNormalizer) Brand(_ context.Context, raw string) string {
@@ -84,6 +117,8 @@ type fakeStore struct {
 	upsertErr     error
 	getErr        error
 	listErr       error
+	all           []Announcement
+	normalized    map[bson.ObjectID]bson.M
 }
 
 func (f *fakeStore) Insert(_ context.Context, item *Announcement) error {
@@ -144,11 +179,22 @@ func (f *fakeStore) SetImages(_ context.Context, _ string, id bson.ObjectID, pat
 	return nil
 }
 
-func (f *fakeStore) ListAll(_ context.Context, _, _ int) ([]Announcement, error) {
-	return nil, nil
+func (f *fakeStore) ListAll(_ context.Context, skip, limit int) ([]Announcement, error) {
+	if skip >= len(f.all) {
+		return nil, nil
+	}
+	end := skip + limit
+	if limit <= 0 || end > len(f.all) {
+		end = len(f.all)
+	}
+	return f.all[skip:end], nil
 }
 
-func (f *fakeStore) UpdateNormalized(_ context.Context, _ bson.ObjectID, _ bson.M) error {
+func (f *fakeStore) UpdateNormalized(_ context.Context, id bson.ObjectID, fields bson.M) error {
+	if f.normalized == nil {
+		f.normalized = make(map[bson.ObjectID]bson.M)
+	}
+	f.normalized[id] = fields
 	return nil
 }
 
@@ -302,8 +348,10 @@ func TestImportAppliesNormalizer(t *testing.T) {
 	}}
 	service := newTestService(store, extractor, nil)
 	service.SetNormalizer(fakeNormalizer{})
+	rawStore := &fakeRawStore{}
+	service.SetRawStore(rawStore)
 
-	_, err := service.Import(context.Background(), "owner-a", ImportInput{Content: "正文"})
+	_, err := service.Import(context.Background(), "owner-a", ImportInput{RawContent: "正文"})
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -319,18 +367,31 @@ func TestImportAppliesNormalizer(t *testing.T) {
 	if len(store.inserted.Tags) != 2 || store.inserted.Tags[0] != "足球" || store.inserted.Tags[1] != "小红书" {
 		t.Fatalf("tags = %v", store.inserted.Tags)
 	}
+	raw := rawStore.items[store.inserted.ID]
+	if raw == nil {
+		t.Fatal("raw data was not saved")
+	}
+	if raw.RawContent != "正文" || raw.RawFields.Category != "足球垂类" || raw.Source != SourceText {
+		t.Fatalf("raw = %+v", raw)
+	}
+	if raw.Payload["content"] != "正文" {
+		t.Fatalf("raw payload = %+v", raw.Payload)
+	}
 }
 
 func TestUpsertCollectedAppliesNormalizer(t *testing.T) {
 	store := &fakeStore{upsertCreated: true}
 	service := newTestService(store, nil, nil)
 	service.SetNormalizer(fakeNormalizer{})
+	rawStore := &fakeRawStore{}
+	service.SetRawStore(rawStore)
 
 	_, _, err := service.UpsertCollected(context.Background(), "owner-a", CollectedInput{
 		Source:        "crab",
 		ExternalID:    "task-1",
 		Title:         "归一化测试",
 		Content:       "正文",
+		RawPayload:    map[string]any{"id": "task-1"},
 		Category:      "足球垂类",
 		Audience:      "女性",
 		City:          "上海市",
@@ -348,6 +409,16 @@ func TestUpsertCollectedAppliesNormalizer(t *testing.T) {
 	}
 	if store.upserted.ContentFormat != "视频" || store.upserted.Brand != "开市客" {
 		t.Fatalf("format/brand = %s/%s", store.upserted.ContentFormat, store.upserted.Brand)
+	}
+	raw := rawStore.items[store.upserted.ID]
+	if raw == nil {
+		t.Fatal("raw data was not saved")
+	}
+	if raw.RawContent != "正文" || raw.ExternalID != "task-1" || raw.Source != SourceCrab {
+		t.Fatalf("raw = %+v", raw)
+	}
+	if raw.RawFields.Category != "足球垂类" || raw.Payload["id"] != "task-1" {
+		t.Fatalf("raw fields/payload = %+v/%+v", raw.RawFields, raw.Payload)
 	}
 }
 
@@ -390,7 +461,7 @@ func TestImportLinkOnly(t *testing.T) {
 	if item.Title != "通告链接" {
 		t.Fatalf("title = %q, want 通告链接", item.Title)
 	}
-	if item.Source != SourceLink || item.Content != "https://example.com/note/1" {
+	if item.Source != SourceLink || item.ContentPreview != "https://example.com/note/1" {
 		t.Fatalf("item = %+v", item)
 	}
 }
@@ -478,8 +549,8 @@ func TestImportExtractionFailureStillSavesRaw(t *testing.T) {
 	if store.inserted.ExtractionStatus != "failed" {
 		t.Fatalf("extraction_status = %q", store.inserted.ExtractionStatus)
 	}
-	if store.inserted.Content != "# 品牌招募\n正文" || store.inserted.Title != "品牌招募" {
-		t.Fatalf("raw/title = %q/%q", store.inserted.Content, store.inserted.Title)
+	if store.inserted.ContentPreview != "# 品牌招募\n正文" || store.inserted.Title != "品牌招募" {
+		t.Fatalf("preview/title = %q/%q", store.inserted.ContentPreview, store.inserted.Title)
 	}
 	if store.inserted.ExtractedAt != nil {
 		t.Fatal("extracted_at should be nil on failure")
@@ -550,7 +621,7 @@ func TestGet(t *testing.T) {
 	store := &fakeStore{item: &Announcement{
 		ID:               id,
 		Title:            "美妆品牌招募",
-		Content:          "正文",
+		ContentPreview:   "正文",
 		Source:           SourceText,
 		ExtractionStatus: "ok",
 	}}
@@ -560,7 +631,11 @@ func TestGet(t *testing.T) {
 		AccountID:      bson.NewObjectID(),
 		Status:         StatusRegistered,
 	}}}
+	rawStore := &fakeRawStore{items: map[bson.ObjectID]*AnnouncementRaw{
+		id: {AnnouncementID: id, RawContent: "原始正文", Source: SourceText},
+	}}
 	service := newTestService(store, nil, registrations)
+	service.SetRawStore(rawStore)
 
 	item, err := service.Get(context.Background(), "owner-a", id.Hex())
 	if err != nil {
@@ -572,12 +647,52 @@ func TestGet(t *testing.T) {
 	if item.Status != StatusRegistered || item.Visibility != VisibilityPrivate {
 		t.Fatalf("status/visibility = %s/%s", item.Status, item.Visibility)
 	}
+	if item.RawContent != "原始正文" || item.Content != "原始正文" {
+		t.Fatalf("raw content = %q/%q", item.RawContent, item.Content)
+	}
 
 	if _, err := service.Get(context.Background(), "owner-a", "not-an-object-id"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("invalid id err = %v, want ErrNotFound", err)
 	}
 	if _, err := service.Get(context.Background(), "owner-a", bson.NewObjectID().Hex()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing id err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRenormalizeUsesRawFields(t *testing.T) {
+	id := bson.NewObjectID()
+	store := &fakeStore{all: []Announcement{{
+		ID:       id,
+		Category: "其他",
+		Tags:     []string{"其他"},
+	}}}
+	rawStore := &fakeRawStore{items: map[bson.ObjectID]*AnnouncementRaw{
+		id: {
+			AnnouncementID: id,
+			RawFields: RawFields{
+				Category: "足球垂类",
+				Tags:     []string{"足球垂类", "小红书"},
+			},
+		},
+	}}
+	service := newTestService(store, nil, nil)
+	service.SetNormalizer(fakeNormalizer{})
+	service.SetRawStore(rawStore)
+
+	count, err := service.Renormalize(context.Background())
+	if err != nil {
+		t.Fatalf("Renormalize: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("count = %d, want 1", count)
+	}
+	fields := store.normalized[id]
+	if fields["category"] != "足球" {
+		t.Fatalf("category = %v", fields["category"])
+	}
+	tags, ok := fields["tags"].([]string)
+	if !ok || len(tags) != 2 || tags[0] != "足球" || tags[1] != "小红书" {
+		t.Fatalf("tags = %v", fields["tags"])
 	}
 }
 

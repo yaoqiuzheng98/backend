@@ -64,7 +64,7 @@ type Announcement struct {
 	OwnerOpenID      string          `bson:"owner_openid,omitempty" json:"-"`
 	ExternalID       string          `bson:"external_id,omitempty" json:"-"`
 	Title            string          `bson:"title" json:"title"`
-	Content          string          `bson:"content" json:"content"`
+	ContentPreview   string          `bson:"content_preview,omitempty" json:"content_preview,omitempty"`
 	Brand            string          `bson:"brand,omitempty" json:"brand,omitempty"`
 	Product          string          `bson:"product,omitempty" json:"product,omitempty"`
 	Category         string          `bson:"category,omitempty" json:"category,omitempty"`
@@ -107,7 +107,9 @@ func (a *Announcement) VisibilityOrDefault() string {
 type PublicAnnouncement struct {
 	ID                string     `json:"id"`
 	Title             string     `json:"title"`
-	Content           string     `json:"content"`
+	ContentPreview    string     `json:"content_preview,omitempty"`
+	RawContent        string     `json:"raw_content,omitempty"`
+	Content           string     `json:"content,omitempty"` // 兼容旧小程序，详情接口与 raw_content 同值
 	Brand             string     `json:"brand,omitempty"`
 	Product           string     `json:"product,omitempty"`
 	Category          string     `json:"category,omitempty"`
@@ -145,7 +147,7 @@ func (a *Announcement) Public() PublicAnnouncement {
 	return PublicAnnouncement{
 		ID:               a.ID.Hex(),
 		Title:            a.Title,
-		Content:          a.Content,
+		ContentPreview:   a.ContentPreview,
 		Brand:            a.Brand,
 		Product:          a.Product,
 		Category:         a.Category,
@@ -195,10 +197,11 @@ func (r *ListRow) Public() PublicAnnouncement {
 }
 
 type ImportInput struct {
-	Title   string `json:"title"`
-	Content string `json:"content"`
-	Brand   string `json:"brand"`
-	Link    string `json:"link"`
+	Title      string `json:"title"`
+	RawContent string `json:"raw_content"`
+	Content    string `json:"content"` // 兼容旧小程序
+	Brand      string `json:"brand"`
+	Link       string `json:"link"`
 }
 
 // CollectedInput 是外部采集器归一化后的通告数据。
@@ -224,6 +227,7 @@ type CollectedInput struct {
 	Tags          []string
 	Link          string
 	ImageURLs     []string
+	RawPayload    map[string]any
 	PublishedAt   *time.Time
 }
 

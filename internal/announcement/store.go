@@ -102,7 +102,8 @@ func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([
 		pattern := bson.M{"$regex": regexp.QuoteMeta(keyword), "$options": "i"}
 		filter["$and"] = []bson.M{{"$or": []bson.M{
 			{"title": pattern},
-			{"content": pattern},
+			{"content_preview": pattern},
+			{"summary": pattern},
 			{"brand": pattern},
 		}}}
 	}
@@ -131,7 +132,8 @@ func (s *MongoStore) AdminList(ctx context.Context, query AdminListQuery) ([]Lis
 		pattern := bson.M{"$regex": regexp.QuoteMeta(keyword), "$options": "i"}
 		filter["$and"] = []bson.M{{"$or": []bson.M{
 			{"title": pattern},
-			{"content": pattern},
+			{"content_preview": pattern},
+			{"summary": pattern},
 			{"brand": pattern},
 		}}}
 	}
@@ -267,7 +269,7 @@ func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *An
 	update := bson.M{
 		"$set": bson.M{
 			"title":             item.Title,
-			"content":           item.Content,
+			"content_preview":   item.ContentPreview,
 			"brand":             item.Brand,
 			"product":           item.Product,
 			"category":          item.Category,
@@ -295,6 +297,7 @@ func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *An
 			"external_id":  item.ExternalID,
 			"created_at":   item.CreatedAt,
 		},
+		"$unset": bson.M{"content": ""},
 	}
 	result, err := s.collection.UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
 	if err != nil {

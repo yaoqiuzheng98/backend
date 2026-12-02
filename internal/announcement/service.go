@@ -32,6 +32,7 @@ type Normalizer interface {
 type Service struct {
 	store         Store
 	registrations RegistrationStore
+	rawStore      RawStore
 	extractor     Extractor
 	normalizer    Normalizer
 	images        ImageStore
@@ -40,6 +41,21 @@ type Service struct {
 
 func (s *Service) SetNormalizer(normalizer Normalizer) {
 	s.normalizer = normalizer
+}
+
+func (s *Service) SetRawStore(rawStore RawStore) {
+	s.rawStore = rawStore
+}
+
+func (s *Service) saveRaw(ctx context.Context, item *AnnouncementRaw) {
+	if s.rawStore == nil || item.AnnouncementID.IsZero() {
+		return
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := s.rawStore.Upsert(queryCtx, item); err != nil {
+		log.Printf("[announcement] save raw data %s: %v", item.AnnouncementID.Hex(), err)
+	}
 }
 
 func NewService(store Store, extractor Extractor, registrations RegistrationStore) *Service {
@@ -52,24 +68,27 @@ func NewService(store Store, extractor Extractor, registrations RegistrationStor
 }
 
 func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (PublicAnnouncement, error) {
+	rawContent := strings.TrimSpace(input.RawContent)
+	if rawContent == "" {
+		rawContent = strings.TrimSpace(input.Content)
+	}
 	title := strings.TrimSpace(input.Title)
-	content := strings.TrimSpace(input.Content)
 	brand := strings.TrimSpace(input.Brand)
 	link := strings.TrimSpace(input.Link)
 
-	if content == "" && link == "" {
+	if rawContent == "" && link == "" {
 		return PublicAnnouncement{}, ErrContentRequired
 	}
 	if link == "" {
-		link = extractLink(content)
+		link = extractLink(rawContent)
 	}
-	if content == "" {
-		content = link
+	if rawContent == "" {
+		rawContent = link
 		if title == "" {
 			title = "通告链接"
 		}
 	}
-	if len([]rune(content)) > 20000 {
+	if len([]rune(rawContent)) > 20000 {
 		return PublicAnnouncement{}, ErrContentTooLong
 	}
 	if len([]rune(link)) > 500 {
@@ -83,7 +102,7 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 
 	if s.extractor != nil {
 		model = s.extractor.ModelName()
-		got, err := s.extractor.Extract(ctx, content)
+		got, err := s.extractor.Extract(ctx, rawContent)
 		if err != nil {
 			status = "failed"
 			log.Printf("[announcement] deepseek extract failed: %v", err)
@@ -99,7 +118,7 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 	if ex.Title != "" {
 		title = ex.Title
 	} else if title == "" {
-		title = deriveTitle(content)
+		title = deriveTitle(rawContent)
 	}
 	if ex.Brand != "" {
 		brand = ex.Brand
@@ -117,25 +136,43 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 	}
 
 	now := time.Now().UTC()
+	rawFields := RawFields{
+		Title:         truncateRunes(title, 120),
+		Brand:         truncateRunes(brand, 80),
+		Product:       truncateRunes(ex.Product, 100),
+		Category:      truncateRunes(ex.Category, 120),
+		Audience:      truncateRunes(ex.Audience, 60),
+		City:          truncateRunes(ex.City, 120),
+		CityTier:      truncateRunes(ex.CityTier, 60),
+		ContentFormat: truncateRunes(ex.ContentFormat, 60),
+		Tags:          sanitizeTags(ex.Tags),
+		FansMin:       nonNegative(int(ex.FansMin)),
+		FansMax:       nonNegative(int(ex.FansMax)),
+		Budget:        truncateRunes(ex.Budget, 200),
+		Deadline:      truncateRunes(ex.Deadline, 200),
+		Contact:       truncateRunes(ex.Contact, 200),
+		Summary:       truncateRunes(ex.Summary, 200),
+		Link:          link,
+	}
 	item := &Announcement{
 		OwnerOpenID:      owner,
-		Title:            truncateRunes(title, 120),
-		Content:          content,
-		Brand:            truncateRunes(brand, 80),
-		Product:          truncateRunes(ex.Product, 100),
-		Category:         truncateRunes(ex.Category, 120),
-		Audience:         truncateRunes(ex.Audience, 60),
-		City:             truncateRunes(ex.City, 120),
-		CityTier:         truncateRunes(ex.CityTier, 60),
-		FansMin:          nonNegative(int(ex.FansMin)),
-		FansMax:          nonNegative(int(ex.FansMax)),
-		ContentFormat:    truncateRunes(ex.ContentFormat, 60),
-		Budget:           truncateRunes(ex.Budget, 200),
-		Deadline:         truncateRunes(ex.Deadline, 200),
-		Contact:          truncateRunes(ex.Contact, 200),
-		Summary:          truncateRunes(ex.Summary, 200),
-		Tags:             sanitizeTags(ex.Tags),
-		Link:             link,
+		Title:            rawFields.Title,
+		ContentPreview:   truncateRunes(rawContent, 200),
+		Brand:            rawFields.Brand,
+		Product:          rawFields.Product,
+		Category:         rawFields.Category,
+		Audience:         rawFields.Audience,
+		City:             rawFields.City,
+		CityTier:         rawFields.CityTier,
+		FansMin:          rawFields.FansMin,
+		FansMax:          rawFields.FansMax,
+		ContentFormat:    rawFields.ContentFormat,
+		Budget:           rawFields.Budget,
+		Deadline:         rawFields.Deadline,
+		Contact:          rawFields.Contact,
+		Summary:          rawFields.Summary,
+		Tags:             rawFields.Tags,
+		Link:             rawFields.Link,
 		Source:           source,
 		Visibility:       VisibilityPrivate,
 		ExtractionStatus: status,
@@ -152,6 +189,19 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 	if err := s.store.Insert(queryCtx, item); err != nil {
 		return PublicAnnouncement{}, err
 	}
+	s.saveRaw(ctx, &AnnouncementRaw{
+		AnnouncementID: item.ID,
+		Source:         source,
+		RawContent:     rawContent,
+		RawFields:      rawFields,
+		Payload: map[string]any{
+			"content": rawContent,
+			"link":    link,
+			"title":   title,
+			"brand":   brand,
+		},
+		FetchedAt: now,
+	})
 	return item.Public(), nil
 }
 
@@ -196,26 +246,44 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 		createdAt = input.PublishedAt.UTC()
 	}
 
+	rawFields := RawFields{
+		Title:         truncateRunes(title, 120),
+		Brand:         truncateRunes(strings.TrimSpace(input.Brand), 80),
+		Product:       truncateRunes(strings.TrimSpace(input.Product), 100),
+		Category:      truncateRunes(strings.TrimSpace(input.Category), 120),
+		Audience:      truncateRunes(strings.TrimSpace(input.Audience), 60),
+		City:          truncateRunes(strings.TrimSpace(input.City), 120),
+		CityTier:      truncateRunes(strings.TrimSpace(input.CityTier), 60),
+		ContentFormat: truncateRunes(strings.TrimSpace(input.ContentFormat), 60),
+		Tags:          sanitizeTags(input.Tags),
+		FansMin:       nonNegative(input.FansMin),
+		FansMax:       nonNegative(input.FansMax),
+		Budget:        truncateRunes(strings.TrimSpace(input.Budget), 200),
+		Deadline:      truncateRunes(strings.TrimSpace(input.Deadline), 200),
+		Contact:       truncateRunes(strings.TrimSpace(input.Contact), 200),
+		Summary:       truncateRunes(summary, 200),
+		Link:          link,
+	}
 	item := &Announcement{
 		OwnerOpenID:      owner,
 		ExternalID:       externalID,
-		Title:            truncateRunes(title, 120),
-		Content:          content,
-		Brand:            truncateRunes(strings.TrimSpace(input.Brand), 80),
-		Product:          truncateRunes(strings.TrimSpace(input.Product), 100),
-		Category:         truncateRunes(strings.TrimSpace(input.Category), 120),
-		Audience:         truncateRunes(strings.TrimSpace(input.Audience), 60),
-		City:             truncateRunes(strings.TrimSpace(input.City), 120),
-		CityTier:         truncateRunes(strings.TrimSpace(input.CityTier), 60),
-		FansMin:          nonNegative(input.FansMin),
-		FansMax:          nonNegative(input.FansMax),
-		ContentFormat:    truncateRunes(strings.TrimSpace(input.ContentFormat), 60),
-		Budget:           truncateRunes(strings.TrimSpace(input.Budget), 200),
-		Deadline:         truncateRunes(strings.TrimSpace(input.Deadline), 200),
-		Contact:          truncateRunes(strings.TrimSpace(input.Contact), 200),
-		Summary:          truncateRunes(summary, 200),
-		Tags:             sanitizeTags(input.Tags),
-		Link:             link,
+		Title:            rawFields.Title,
+		ContentPreview:   truncateRunes(content, 200),
+		Brand:            rawFields.Brand,
+		Product:          rawFields.Product,
+		Category:         rawFields.Category,
+		Audience:         rawFields.Audience,
+		City:             rawFields.City,
+		CityTier:         rawFields.CityTier,
+		FansMin:          rawFields.FansMin,
+		FansMax:          rawFields.FansMax,
+		ContentFormat:    rawFields.ContentFormat,
+		Budget:           rawFields.Budget,
+		Deadline:         rawFields.Deadline,
+		Contact:          rawFields.Contact,
+		Summary:          rawFields.Summary,
+		Tags:             rawFields.Tags,
+		Link:             rawFields.Link,
 		Source:           source,
 		Visibility:       VisibilityPublic,
 		ExtractionStatus: "ok",
@@ -234,6 +302,15 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 		return nil, false, err
 	}
 	item.ID = id
+	s.saveRaw(ctx, &AnnouncementRaw{
+		AnnouncementID: id,
+		Source:         source,
+		ExternalID:     externalID,
+		RawContent:     content,
+		RawFields:      rawFields,
+		Payload:        input.RawPayload,
+		FetchedAt:      now,
+	})
 	return item, created, nil
 }
 
@@ -305,7 +382,29 @@ func (s *Service) Get(ctx context.Context, owner, id string) (PublicAnnouncement
 	public.RegisteredCount = counts.Registered
 	public.CompletedCount = counts.Completed
 	public.Status = counts.Status(item.RemovedAt)
+	if s.rawStore != nil {
+		if raw, err := s.rawStore.Get(queryCtx, objectID); err == nil {
+			public.RawContent = raw.RawContent
+			public.Content = raw.RawContent
+		} else if !errors.Is(err, ErrRawNotFound) {
+			log.Printf("[announcement] load raw data %s: %v", objectID.Hex(), err)
+		}
+	}
 	return public, nil
+}
+
+// GetRaw 返回通告最近的原始数据快照，供后台详情展示。
+func (s *Service) GetRaw(ctx context.Context, id string) (*AnnouncementRaw, error) {
+	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(id))
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	if s.rawStore == nil {
+		return nil, ErrRawNotFound
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return s.rawStore.Get(queryCtx, objectID)
 }
 
 func (s *Service) Register(ctx context.Context, owner, announcementID, accountID string, scheduledAt time.Time, address string) (RegistrationResult, error) {
@@ -537,6 +636,44 @@ func (s *Service) normalizedFields(ctx context.Context, item *Announcement) bson
 	return fields
 }
 
+func (s *Service) normalizedFieldsFromRaw(ctx context.Context, current *Announcement, raw RawFields) bson.M {
+	if s.normalizer == nil {
+		return nil
+	}
+	fields := bson.M{}
+	set := func(key, currentValue, rawValue, normalized string, limit int) {
+		if strings.TrimSpace(rawValue) == "" {
+			// 原始快照没有这个字段时保留当前值，避免把供应商没提供的字段清空。
+			return
+		}
+		normalized = truncateRunes(normalized, limit)
+		if normalized != currentValue {
+			fields[key] = normalized
+		}
+	}
+	set("brand", current.Brand, raw.Brand, s.normalizer.Brand(ctx, raw.Brand), 80)
+	set("category", current.Category, raw.Category, s.normalizer.Category(ctx, raw.Category), 120)
+	set("audience", current.Audience, raw.Audience, s.normalizer.Audience(ctx, raw.Audience), 60)
+	set("city", current.City, raw.City, s.normalizer.City(ctx, raw.City), 120)
+	set("content_format", current.ContentFormat, raw.ContentFormat, s.normalizer.ContentFormat(ctx, raw.ContentFormat), 60)
+	if strings.TrimSpace(raw.City) != "" || strings.TrimSpace(raw.CityTier) != "" {
+		tier := s.normalizer.CityTier(ctx, raw.City)
+		if tier == "" {
+			tier = s.normalizer.CityTier(ctx, raw.CityTier)
+		}
+		tier = truncateRunes(tier, 60)
+		if tier != current.CityTier {
+			fields["city_tier"] = tier
+		}
+	}
+	if len(raw.Tags) > 0 {
+		if tags := s.normalizeTags(ctx, raw.Tags); !slices.Equal(tags, current.Tags) {
+			fields["tags"] = tags
+		}
+	}
+	return fields
+}
+
 // Renormalize 按当前字典重新归一化历史通告，供后台修改别名后刷新数据。
 func (s *Service) Renormalize(ctx context.Context) (int, error) {
 	if s.normalizer == nil {
@@ -555,6 +692,14 @@ func (s *Service) Renormalize(ctx context.Context) (int, error) {
 		}
 		for i := range items {
 			fields := s.normalizedFields(ctx, &items[i])
+			if s.rawStore != nil {
+				raw, err := s.rawStore.Get(ctx, items[i].ID)
+				if err == nil && !raw.RawFields.IsZero() {
+					fields = s.normalizedFieldsFromRaw(ctx, &items[i], raw.RawFields)
+				} else if err != nil && !errors.Is(err, ErrRawNotFound) {
+					log.Printf("[announcement] load raw for renormalize %s: %v", items[i].ID.Hex(), err)
+				}
+			}
 			if len(fields) == 0 {
 				continue
 			}

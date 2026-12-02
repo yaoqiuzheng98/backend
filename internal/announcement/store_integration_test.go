@@ -2,6 +2,7 @@ package announcement
 
 import (
 	"context"
+	"net"
 	"os"
 	"testing"
 	"time"
@@ -11,26 +12,158 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-// TestMongoUpsertCollectedShared 需要本地 Mongo；连不上自动 Skip。
-func TestMongoUpsertCollectedShared(t *testing.T) {
+// testMongo 连接本地测试 Mongo；连不上自动 Skip。
+func testMongo(t *testing.T) *mongo.Client {
+	t.Helper()
 	uri := os.Getenv("MONGO_TEST_URL")
 	if uri == "" {
 		uri = "mongodb://127.0.0.1:27018"
+		conn, err := net.DialTimeout("tcp", "127.0.0.1:27018", 200*time.Millisecond)
+		if err != nil {
+			t.Skipf("mongo not available: %v", err)
+		}
+		_ = conn.Close()
 	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-
 	client, err := mongo.Connect(options.Client().ApplyURI(uri).SetConnectTimeout(2 * time.Second))
 	if err != nil {
 		t.Skipf("mongo connect: %v", err)
 	}
-	defer client.Disconnect(context.Background())
 	if err := client.Ping(ctx, nil); err != nil {
+		_ = client.Disconnect(context.Background())
 		t.Skipf("mongo ping: %v", err)
 	}
+	t.Cleanup(func() {
+		_ = client.Disconnect(context.Background())
+	})
+	return client
+}
 
-	db := client.Database("assistant_announcement_store_test")
-	defer db.Drop(context.Background())
+func testDatabase(t *testing.T, client *mongo.Client, name string) *mongo.Database {
+	t.Helper()
+	db := client.Database(name)
+	t.Cleanup(func() {
+		_ = db.Drop(context.Background())
+	})
+	return db
+}
+
+// TestMongoMigrateAnnouncementRaw 验证旧 content 迁移到 announcement_raw。
+func TestMongoMigrateAnnouncementRaw(t *testing.T) {
+	client := testMongo(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	db := testDatabase(t, client, "assistant_announcement_raw_migration_test")
+	announcements := db.Collection("announcements")
+	id := bson.NewObjectID()
+	now := time.Now().UTC()
+	if _, err := announcements.InsertOne(ctx, bson.M{
+		"_id":        id,
+		"source":     SourceText,
+		"title":      "旧通告",
+		"content":    "旧正文",
+		"summary":    "旧摘要",
+		"created_at": now,
+		"updated_at": now,
+	}); err != nil {
+		t.Fatalf("insert legacy: %v", err)
+	}
+
+	if err := MigrateAnnouncementRaw(ctx, db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if err := MigrateAnnouncementRaw(ctx, db); err != nil {
+		t.Fatalf("migrate again: %v", err)
+	}
+
+	var legacy struct {
+		Content        string `bson:"content"`
+		ContentPreview string `bson:"content_preview"`
+	}
+	if err := announcements.FindOne(ctx, bson.M{"_id": id}).Decode(&legacy); err != nil {
+		t.Fatalf("find announcement: %v", err)
+	}
+	if legacy.Content != "" || legacy.ContentPreview != "旧正文" {
+		t.Fatalf("announcement content/preview = %q/%q", legacy.Content, legacy.ContentPreview)
+	}
+
+	rawStore := NewMongoRawStore(db)
+	raw, err := rawStore.Get(ctx, id)
+	if err != nil {
+		t.Fatalf("get raw: %v", err)
+	}
+	if raw.RawContent != "旧正文" || raw.RawFields.Title != "旧通告" {
+		t.Fatalf("raw = %+v", raw)
+	}
+	count, err := db.Collection("announcement_raw").CountDocuments(ctx, bson.M{"announcement_id": id})
+	if err != nil {
+		t.Fatalf("count raw: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("raw count = %d, want 1", count)
+	}
+}
+
+// TestMongoRawStoreOverwrite 验证 announcement_raw 每个通告只保留最新一份。
+func TestMongoRawStoreOverwrite(t *testing.T) {
+	client := testMongo(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	db := testDatabase(t, client, "assistant_announcement_raw_test")
+	store := NewMongoRawStore(db)
+	if err := store.EnsureIndexes(ctx); err != nil {
+		t.Fatalf("EnsureIndexes: %v", err)
+	}
+
+	announcementID := bson.NewObjectID()
+	if err := store.Upsert(ctx, &AnnouncementRaw{
+		AnnouncementID: announcementID,
+		Source:         SourceCrab,
+		ExternalID:     "raw-1",
+		RawContent:     "第一版正文",
+		RawFields:      RawFields{Category: "足球垂类"},
+		Payload:        map[string]any{"version": 1},
+	}); err != nil {
+		t.Fatalf("first upsert: %v", err)
+	}
+	if err := store.Upsert(ctx, &AnnouncementRaw{
+		AnnouncementID: announcementID,
+		Source:         SourceCrab,
+		ExternalID:     "raw-1",
+		RawContent:     "第二版正文",
+		RawFields:      RawFields{Category: "美食博主"},
+		Payload:        map[string]any{"version": 2},
+	}); err != nil {
+		t.Fatalf("second upsert: %v", err)
+	}
+
+	got, err := store.Get(ctx, announcementID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.RawContent != "第二版正文" || got.RawFields.Category != "美食博主" {
+		t.Fatalf("raw = %+v", got)
+	}
+	count, err := db.Collection("announcement_raw").CountDocuments(ctx, bson.M{"announcement_id": announcementID})
+	if err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("count = %d, want 1", count)
+	}
+}
+
+// TestMongoUpsertCollectedShared 需要本地 Mongo；连不上自动 Skip。
+func TestMongoUpsertCollectedShared(t *testing.T) {
+	client := testMongo(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	db := testDatabase(t, client, "assistant_announcement_store_test")
 	store := NewMongoStore(db)
 
 	now := time.Now().UTC()
@@ -39,7 +172,7 @@ func TestMongoUpsertCollectedShared(t *testing.T) {
 		ExternalID:       "shared-1",
 		Visibility:       VisibilityPublic,
 		Title:            "初始标题",
-		Content:          "正文",
+		ContentPreview:   "正文",
 		ExtractionStatus: "ok",
 		CreatedAt:        now,
 		UpdatedAt:        now,

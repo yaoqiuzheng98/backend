@@ -6,3 +6,4 @@ xhs-backend
 bin/
 *.log
 .DS_Store
+.idea/

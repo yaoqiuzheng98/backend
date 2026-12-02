@@ -31,10 +31,24 @@
           </div>
         </div>
         {{end}}
+        {{$raw := .Data.Raw}}
         <div class="card">
-          <div class="card-header fw-semibold">通告内容</div>
-          <div class="card-body content-pre">{{$item.Content}}</div>
+          <div class="card-header fw-semibold">原始正文</div>
+          <div class="card-body content-pre">
+            {{if $raw}}{{$raw.RawContent}}{{else}}<span class="text-muted">未记录原始数据</span>{{end}}
+          </div>
         </div>
+        {{if .Data.PayloadJSON}}
+        <div class="card mt-3">
+          <div class="card-header fw-semibold">供应商原始数据</div>
+          <div class="card-body">
+            <details>
+              <summary class="text-muted small">展开 JSON</summary>
+              <pre class="small mt-2 mb-0" style="max-height:480px;overflow:auto;">{{.Data.PayloadJSON}}</pre>
+            </details>
+          </div>
+        </div>
+        {{end}}
         <div class="card mt-3">
           <div class="card-header fw-semibold">报名记录</div>
           <div class="card-body p-0">

@@ -61,6 +61,18 @@ func main() {
 	}
 	cancelMigrate()
 
+	rawCtx, cancelRaw := context.WithTimeout(context.Background(), 60*time.Second)
+	if err := announcement.MigrateAnnouncementRaw(rawCtx, store.Database); err != nil {
+		cancelRaw()
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+	rawStore := announcement.NewMongoRawStore(store.Database)
+	if err := rawStore.EnsureIndexes(rawCtx); err != nil {
+		cancelRaw()
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+	cancelRaw()
+
 	indexCtx, cancelIndex := context.WithTimeout(context.Background(), 60*time.Second)
 	if err := db.EnsureIndexes(indexCtx, store); err != nil {
 		cancelIndex()
@@ -98,6 +110,7 @@ func main() {
 		announcement.NewMongoRegistrationStore(store.Database),
 	)
 	announcementService.SetImageStore(announcement.NewMongoImageStore(store.Database))
+	announcementService.SetRawStore(rawStore)
 	announcementService.SetNormalizer(taxonomyService)
 	scheduleService := schedule.NewService(announcementService, accountService)
 
