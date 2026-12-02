@@ -121,7 +121,8 @@ func (s *Scheduler) run(task Task) {
 		s.mu.Unlock()
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	// 全量采集可能跨很多页；这里只是防止请求永久挂起的安全上限。
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
 	defer cancel()
 
 	owner := task.OwnerOpenID
