@@ -142,9 +142,11 @@ func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([
 			{"brand": pattern},
 		}})
 	}
-	// 没有活跃账号时 matchable 没有可匹配对象，此时忽略该条件，
-	// 让新用户也能先看到通告列表；导入账号后自动恢复匹配过滤。
-	if query.Matchable && len(query.MatchAccounts) > 0 {
+	if query.Matchable {
+		// 没有活跃账号时直接返回空，避免把整个通告集合查一遍。
+		if len(query.MatchAccounts) == 0 {
+			return []ListRow{}, 0, nil
+		}
 		conditions := make([]bson.M, 0, len(query.MatchAccounts))
 		for _, acc := range query.MatchAccounts {
 			conditions = append(conditions, matchAccountFilter(acc))
