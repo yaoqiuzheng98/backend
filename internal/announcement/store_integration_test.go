@@ -282,6 +282,15 @@ func TestMongoListMatchable(t *testing.T) {
 	docs[7]["audience"] = "女性向/亲子"
 	docs[7]["city_tier"] = "一线城市/新一线城市"
 	docs[8]["removed_at"] = now
+	docs[0]["city"] = "上海"
+	docs[1]["city"] = "上海/杭州"
+	docs[2]["city"] = "上海"
+	docs[3]["city"] = "北京"
+	docs[4]["city"] = "北京"
+	docs[5]["city"] = "北京"
+	docs[6]["city"] = "北京"
+	docs[7]["city"] = "上海"
+	docs[8]["city"] = "上海"
 	if _, err := db.Collection("announcements").InsertMany(ctx, docs); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
@@ -331,6 +340,27 @@ func TestMongoListMatchable(t *testing.T) {
 			t.Fatalf("unexpected row %q", row.Title)
 		}
 	}
+
+	// 地区与匹配账号组合时两个条件都要生效。
+	query.Page = 1
+	query.PageSize = 20
+	query.MatchAccounts = []MatchAccount{
+		{Fans: 5000, Audience: "女性向", CityTier: "一线城市"},
+	}
+	query.Region = "上海"
+	rows, total, err = store.List(ctx, "user-a", query)
+	if err != nil {
+		t.Fatalf("list matchable region: %v", err)
+	}
+	if total != 3 || len(rows) != 3 {
+		t.Fatalf("matchable region total/items = %d/%d, want 3/3", total, len(rows))
+	}
+	for _, row := range rows {
+		if row.Title == "fans-high" || row.Title == "removed" {
+			t.Fatalf("unexpected matchable region row %q", row.Title)
+		}
+	}
+	query.Region = ""
 
 	// 没有活跃账号时列表为空，不能退化成全部通告。
 	query.MatchAccounts = nil
