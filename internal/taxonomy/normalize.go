@@ -13,18 +13,27 @@ func DefaultCode(name string) string {
 	if name == "" {
 		return ""
 	}
-	var b strings.Builder
-	for _, r := range strings.ToLower(name) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		case r == ' ' || r == '-' || r == '_':
-			b.WriteRune('-')
+	ascii := true
+	for _, r := range name {
+		if r > unicode.MaxASCII {
+			ascii = false
+			break
 		}
 	}
-	code := strings.Trim(b.String(), "-")
-	if code != "" && len(code) <= 64 {
-		return code
+	if ascii {
+		var b strings.Builder
+		for _, r := range strings.ToLower(name) {
+			switch {
+			case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+				b.WriteRune(r)
+			case r == ' ' || r == '-' || r == '_':
+				b.WriteRune('-')
+			}
+		}
+		code := strings.Trim(b.String(), "-")
+		if code != "" && len(code) <= 64 {
+			return code
+		}
 	}
 	sum := sha1.Sum([]byte(name))
 	return "t_" + hex.EncodeToString(sum[:])[:12]

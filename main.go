@@ -69,7 +69,7 @@ func main() {
 	cancelIndex()
 
 	taxonomyStore := taxonomy.NewMongoStore(store.Database)
-	taxonomyCtx, cancelTaxonomy := context.WithTimeout(context.Background(), 30*time.Second)
+	taxonomyCtx, cancelTaxonomy := context.WithTimeout(context.Background(), 60*time.Second)
 	if err := taxonomyStore.EnsureIndexes(taxonomyCtx); err != nil {
 		cancelTaxonomy()
 		log.Fatalf("[xhs-pool] %v", err)

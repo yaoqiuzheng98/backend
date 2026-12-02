@@ -64,6 +64,7 @@
                 <option value="{{.}}" {{if and $.Data.Edit (eq $.Data.Edit.CityTier .)}}selected{{end}}>{{.}}</option>
                 {{end}}
               </select>
+              <div class="form-text">地区会写入这个等级名称，建议只给城市等级加别名，不要改名称。</div>
             </div>
             {{end}}
             <div class="form-check mb-2">
