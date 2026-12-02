@@ -62,11 +62,22 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 		return
 	}
 
+	visibility := strings.ToLower(strings.TrimSpace(c.Query("visibility")))
+	switch visibility {
+	case "", "all":
+		visibility = ""
+	case announcement.VisibilityPublic, announcement.VisibilityPrivate:
+	default:
+		fail(c, http.StatusBadRequest, "来源参数错误")
+		return
+	}
+
 	result, err := s.announcements.List(c.Request.Context(), currentOpenID(c), announcement.ListQuery{
-		Keyword:  strings.TrimSpace(c.Query("keyword")),
-		Status:   status,
-		Page:     positiveInt(c.Query("page"), 1),
-		PageSize: positiveInt(c.Query("page_size"), 20),
+		Keyword:    strings.TrimSpace(c.Query("keyword")),
+		Status:     status,
+		Visibility: visibility,
+		Page:       positiveInt(c.Query("page"), 1),
+		PageSize:   positiveInt(c.Query("page_size"), 20),
 	})
 	if err != nil {
 		log.Printf("[xhs-pool] list announcements: %v", err)

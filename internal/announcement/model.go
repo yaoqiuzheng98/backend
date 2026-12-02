@@ -232,10 +232,11 @@ type CollectedInput struct {
 }
 
 type ListQuery struct {
-	Keyword  string
-	Status   string
-	Page     int
-	PageSize int
+	Keyword    string
+	Status     string
+	Visibility string
+	Page       int
+	PageSize   int
 }
 
 // AdminListQuery 是后台全量列表查询，不按 owner 强制隔离。

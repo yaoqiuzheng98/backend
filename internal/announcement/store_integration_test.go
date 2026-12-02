@@ -157,6 +157,65 @@ func TestMongoRawStoreOverwrite(t *testing.T) {
 	}
 }
 
+// TestMongoListVisibility 验证小程序来源筛选：系统通告/个人导入。
+func TestMongoListVisibility(t *testing.T) {
+	client := testMongo(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	db := testDatabase(t, client, "assistant_announcement_list_test")
+	store := NewMongoStore(db)
+	now := time.Now().UTC()
+	rows := []bson.M{
+		{
+			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
+			"visibility": VisibilityPublic, "external_id": "public-1", "title": "公开通告",
+			"created_at": now, "updated_at": now,
+		},
+		{
+			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
+			"external_id": "legacy-crab", "title": "旧采集通告", "created_at": now, "updated_at": now,
+		},
+		{
+			"_id": bson.NewObjectID(), "owner_openid": "user-a", "source": SourceText,
+			"visibility": VisibilityPrivate, "title": "我的导入", "created_at": now, "updated_at": now,
+		},
+		{
+			"_id": bson.NewObjectID(), "owner_openid": "user-a", "source": SourceText,
+			"title": "旧私有导入", "created_at": now, "updated_at": now,
+		},
+		{
+			"_id": bson.NewObjectID(), "owner_openid": "user-b", "source": SourceText,
+			"visibility": VisibilityPrivate, "title": "别人的导入", "created_at": now, "updated_at": now,
+		},
+	}
+	if _, err := db.Collection("announcements").InsertMany(ctx, rows); err != nil {
+		t.Fatalf("insert announcements: %v", err)
+	}
+
+	publicRows, publicTotal, err := store.List(ctx, "user-a", ListQuery{Visibility: VisibilityPublic, Page: 1, PageSize: 20})
+	if err != nil {
+		t.Fatalf("list public: %v", err)
+	}
+	if publicTotal != 2 || len(publicRows) != 2 {
+		t.Fatalf("public total/items = %d/%d", publicTotal, len(publicRows))
+	}
+	privateRows, privateTotal, err := store.List(ctx, "user-a", ListQuery{Visibility: VisibilityPrivate, Page: 1, PageSize: 20})
+	if err != nil {
+		t.Fatalf("list private: %v", err)
+	}
+	if privateTotal != 2 || len(privateRows) != 2 {
+		t.Fatalf("private total/items = %d/%d", privateTotal, len(privateRows))
+	}
+	allRows, allTotal, err := store.List(ctx, "user-a", ListQuery{Page: 1, PageSize: 20})
+	if err != nil {
+		t.Fatalf("list all: %v", err)
+	}
+	if allTotal != 4 || len(allRows) != 4 {
+		t.Fatalf("all total/items = %d/%d", allTotal, len(allRows))
+	}
+}
+
 // TestMongoUpsertCollectedShared 需要本地 Mongo；连不上自动 Skip。
 func TestMongoUpsertCollectedShared(t *testing.T) {
 	client := testMongo(t)

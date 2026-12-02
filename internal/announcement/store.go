@@ -86,6 +86,26 @@ func (s *MongoStore) AdminGet(ctx context.Context, id bson.ObjectID) (*Announcem
 	return &item, nil
 }
 
+func visibilityFilter(owner, visibility string) bson.M {
+	switch visibility {
+	case VisibilityPublic:
+		return bson.M{"$or": []bson.M{
+			{"visibility": VisibilityPublic},
+			{"visibility": bson.M{"$exists": false}, "source": SourceCrab},
+		}}
+	case VisibilityPrivate:
+		return bson.M{
+			"owner_openid": owner,
+			"$or": []bson.M{
+				{"visibility": VisibilityPrivate},
+				{"visibility": bson.M{"$exists": false}, "source": bson.M{"$ne": SourceCrab}},
+			},
+		}
+	default:
+		return bson.M{"$or": visibleBranches(owner)}
+	}
+}
+
 func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([]ListRow, int64, error) {
 	if query.Page < 1 {
 		query.Page = 1
@@ -94,7 +114,7 @@ func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([
 		query.PageSize = 20
 	}
 
-	filter := bson.M{"$or": visibleBranches(owner)}
+	filter := visibilityFilter(owner, query.Visibility)
 	if query.Status != StatusRemoved {
 		filter["removed_at"] = nil
 	}
