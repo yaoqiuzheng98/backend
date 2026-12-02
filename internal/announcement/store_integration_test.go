@@ -373,6 +373,64 @@ func TestMongoListMatchable(t *testing.T) {
 	}
 }
 
+// TestMongoListExpired 验证默认过滤已截止通告，include_expired 可包含历史。
+func TestMongoListExpired(t *testing.T) {
+	client := testMongo(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	db := testDatabase(t, client, "assistant_announcement_expired_test")
+	store := NewMongoStore(db)
+	now := time.Now().In(time.FixedZone("Asia/Shanghai", 8*60*60))
+	format := func(at time.Time) string { return at.Format("2006-01-02 15:04") }
+	docs := []bson.M{
+		{
+			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
+			"visibility": VisibilityPublic, "external_id": "expired", "title": "已截止",
+			"deadline": format(now.Add(-2 * time.Hour)), "created_at": now.Add(-2 * time.Minute),
+		},
+		{
+			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
+			"visibility": VisibilityPublic, "external_id": "active", "title": "未截止",
+			"deadline": format(now.Add(2 * time.Hour)), "created_at": now.Add(-1 * time.Minute),
+		},
+		{
+			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
+			"visibility": VisibilityPublic, "external_id": "no-deadline", "title": "无截止",
+			"created_at": now,
+		},
+	}
+	if _, err := db.Collection("announcements").InsertMany(ctx, docs); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	rows, total, err := store.List(ctx, "user-a", ListQuery{Visibility: VisibilityPublic, Page: 1, PageSize: 20})
+	if err != nil {
+		t.Fatalf("list active: %v", err)
+	}
+	if total != 2 || len(rows) != 2 {
+		t.Fatalf("active total/items = %d/%d, want 2/2", total, len(rows))
+	}
+	for _, row := range rows {
+		if row.Title == "已截止" {
+			t.Fatalf("expired row leaked: %v", row)
+		}
+	}
+
+	rows, total, err = store.List(ctx, "user-a", ListQuery{
+		Visibility:     VisibilityPublic,
+		IncludeExpired: true,
+		Page:           1,
+		PageSize:       20,
+	})
+	if err != nil {
+		t.Fatalf("list include expired: %v", err)
+	}
+	if total != 3 || len(rows) != 3 {
+		t.Fatalf("include expired total/items = %d/%d, want 3/3", total, len(rows))
+	}
+}
+
 // TestMongoListBudgetSort 验证预算降序和默认时间排序。
 func TestMongoListBudgetSort(t *testing.T) {
 	client := testMongo(t)

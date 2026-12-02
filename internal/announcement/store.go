@@ -124,6 +124,15 @@ func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([
 	if region := strings.TrimSpace(query.Region); region != "" && region != "all" && region != "全部" && region != "全国" {
 		appendAnd(filter, bson.M{"city": bson.M{"$regex": matchValuePattern(region), "$options": "i"}})
 	}
+	if !query.IncludeExpired {
+		// deadline 是 Asia/Shanghai 的 "YYYY-MM-DD HH:mm"，可直接按字符串比较。
+		now := time.Now().In(time.FixedZone("Asia/Shanghai", 8*60*60)).Format("2006-01-02 15:04")
+		appendAnd(filter, bson.M{"$or": []bson.M{
+			{"deadline": bson.M{"$in": []interface{}{"", nil}}},
+			{"deadline": bson.M{"$exists": false}},
+			{"deadline": bson.M{"$gte": now}},
+		}})
+	}
 	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
 		pattern := bson.M{"$regex": regexp.QuoteMeta(keyword), "$options": "i"}
 		appendAnd(filter, bson.M{"$or": []bson.M{

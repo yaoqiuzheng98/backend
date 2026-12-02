@@ -233,16 +233,17 @@ type CollectedInput struct {
 }
 
 type ListQuery struct {
-	Keyword       string
-	Status        string
-	Visibility    string
-	ContentFormat string
-	Region        string
-	Sort          string
-	Matchable     bool
-	MatchAccounts []MatchAccount
-	Page          int
-	PageSize      int
+	Keyword        string
+	Status         string
+	Visibility     string
+	ContentFormat  string
+	Region         string
+	Sort           string
+	Matchable      bool
+	IncludeExpired bool
+	MatchAccounts  []MatchAccount
+	Page           int
+	PageSize       int
 }
 
 // MatchAccount 是「有匹配账号」筛选用到的账号门槛。

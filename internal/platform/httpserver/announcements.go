@@ -92,6 +92,9 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 	}
 
 	owner := currentOpenID(c)
+	includeExpiredParam := strings.ToLower(strings.TrimSpace(c.Query("include_expired")))
+	includeExpired := includeExpiredParam == "1" || includeExpiredParam == "true"
+
 	matchableParam := strings.ToLower(strings.TrimSpace(c.Query("matchable")))
 	matchable := matchableParam == "1" || matchableParam == "true"
 	var matchAccounts []announcement.MatchAccount
@@ -113,16 +116,17 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 	}
 
 	result, err := s.announcements.List(c.Request.Context(), owner, announcement.ListQuery{
-		Keyword:       strings.TrimSpace(c.Query("keyword")),
-		Status:        status,
-		Visibility:    visibility,
-		ContentFormat: contentFormat,
-		Region:        region,
-		Sort:          sortBy,
-		Matchable:     matchable,
-		MatchAccounts: matchAccounts,
-		Page:          positiveInt(c.Query("page"), 1),
-		PageSize:      positiveInt(c.Query("page_size"), 20),
+		Keyword:        strings.TrimSpace(c.Query("keyword")),
+		Status:         status,
+		Visibility:     visibility,
+		ContentFormat:  contentFormat,
+		Region:         region,
+		Sort:           sortBy,
+		Matchable:      matchable,
+		IncludeExpired: includeExpired,
+		MatchAccounts:  matchAccounts,
+		Page:           positiveInt(c.Query("page"), 1),
+		PageSize:       positiveInt(c.Query("page_size"), 20),
 	})
 	if err != nil {
 		log.Printf("[xhs-pool] list announcements: %v", err)
