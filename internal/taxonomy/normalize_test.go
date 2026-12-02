@@ -128,6 +128,12 @@ func TestNormalizeAudienceAndFormat(t *testing.T) {
 	if got := service.ContentFormat(context.Background(), "图文+视频"); got != "图文/视频" {
 		t.Fatalf("format = %q", got)
 	}
+	if got := service.ContentFormat(context.Background(), "image_text"); got != "图文" {
+		t.Fatalf("format = %q", got)
+	}
+	if got := service.ContentFormat(context.Background(), "short_video"); got != "视频" {
+		t.Fatalf("format = %q", got)
+	}
 }
 
 func TestBrandAliases(t *testing.T) {

@@ -161,13 +161,13 @@ func (s *MongoStore) Match(ctx context.Context, owner string, query MatchQuery) 
 	if query.Audience != "" {
 		and = append(and, bson.M{"$or": []bson.M{
 			{"audience": bson.M{"$in": stringValues(splitMatchValues(query.Audience))}},
-			{"audience": bson.M{"$in": []interface{}{"", nil}}},
+			{"audience": bson.M{"$in": []interface{}{"", nil, "泛人群", "不限", "大众", "全年龄", "全人群"}}},
 		}})
 	}
 	if query.CityTier != "" {
 		and = append(and, bson.M{"$or": []bson.M{
 			{"city_tier": bson.M{"$in": stringValues(splitMatchValues(query.CityTier))}},
-			{"city_tier": bson.M{"$in": []interface{}{"", nil}}},
+			{"city_tier": bson.M{"$in": []interface{}{"", nil, "不限"}}},
 		}})
 	}
 	if len(and) > 0 {

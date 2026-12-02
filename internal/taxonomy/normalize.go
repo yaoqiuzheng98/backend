@@ -89,7 +89,7 @@ func splitValues(raw string) []string {
 	}
 	parts := strings.FieldsFunc(raw, func(r rune) bool {
 		switch r {
-		case '/', '／', '、', ',', '，', '|', '｜', ';', '；', '+', '＋', '&', '＆', '·', '-', '—', '–', '_', '\n', '\t', ' ':
+		case '/', '／', '、', ',', '，', '|', '｜', ';', '；', '+', '＋', '&', '＆', '·', '-', '—', '–', '\n', '\t', ' ':
 			return true
 		default:
 			return false

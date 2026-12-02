@@ -438,12 +438,20 @@ func (h *Handler) saveTaxonomy(c *gin.Context) {
 	}
 	entry.Source = taxonomy.SourceAdmin
 	if raw := strings.TrimSpace(c.PostForm("id")); raw != "" {
-		if id, err := bson.ObjectIDFromHex(raw); err == nil {
-			if existing, err := h.taxonomies.Get(c.Request.Context(), id); err == nil {
-				entry.ID = existing.ID
-				entry.CreatedAt = existing.CreatedAt
-			}
+		id, err := bson.ObjectIDFromHex(raw)
+		if err != nil {
+			adminweb.SetFlash(c, "字典项不存在")
+			c.Redirect(http.StatusFound, "/admin/taxonomies?kind="+url.QueryEscape(kind))
+			return
 		}
+		existing, err := h.taxonomies.Get(c.Request.Context(), id)
+		if err != nil {
+			adminweb.SetFlash(c, "字典项不存在")
+			c.Redirect(http.StatusFound, "/admin/taxonomies?kind="+url.QueryEscape(kind))
+			return
+		}
+		entry.ID = existing.ID
+		entry.CreatedAt = existing.CreatedAt
 	}
 	if err := h.taxonomies.Upsert(c.Request.Context(), &entry); err != nil {
 		adminweb.SetFlash(c, "保存失败: "+err.Error())

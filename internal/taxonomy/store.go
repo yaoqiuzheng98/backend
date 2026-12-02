@@ -171,28 +171,20 @@ func (s *MongoStore) Upsert(ctx context.Context, entry *Entry) error {
 		"updated_at":  entry.UpdatedAt,
 	}
 	if entry.ID.IsZero() {
-		if _, err := s.collection.UpdateOne(ctx,
-			bson.M{"kind": entry.Kind, "code": entry.Code},
-			bson.M{
-				"$set":         fields,
-				"$setOnInsert": bson.M{"created_at": entry.CreatedAt},
-			},
-			options.UpdateOne().SetUpsert(true),
-		); err != nil {
+		entry.ID = bson.NewObjectID()
+		fields["_id"] = entry.ID
+		fields["created_at"] = entry.CreatedAt
+		if _, err := s.collection.InsertOne(ctx, fields); err != nil {
 			return taxonomyWriteError(err)
 		}
-		var row struct {
-			ID bson.ObjectID `bson:"_id"`
-		}
-		if err := s.collection.FindOne(ctx, bson.M{"kind": entry.Kind, "code": entry.Code}).Decode(&row); err != nil {
-			return fmt.Errorf("find taxonomy after upsert: %w", err)
-		}
-		entry.ID = row.ID
 		return nil
 	}
-
-	if _, err := s.collection.UpdateOne(ctx, bson.M{"_id": entry.ID}, bson.M{"$set": fields}); err != nil {
+	result, err := s.collection.UpdateOne(ctx, bson.M{"_id": entry.ID}, bson.M{"$set": fields})
+	if err != nil {
 		return taxonomyWriteError(err)
+	}
+	if result.MatchedCount == 0 {
+		return ErrNotFound
 	}
 	return nil
 }

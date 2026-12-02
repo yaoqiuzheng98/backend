@@ -254,7 +254,7 @@ func categorySeeds() []Entry {
 	}
 	addAliases(entries, map[string][]string{
 		"food":          {"food", "cooking"},
-		"visit_shop":    {"visit_shop", "store", "visit"},
+		"visit_shop":    {"visit_shop", "store", "shop", "visit"},
 		"beauty_value":  {"beauty value"},
 		"makeup":        {"beauty", "makeup"},
 		"skincare":      {"skincare"},
