@@ -83,7 +83,7 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 	}
 
 	contentFormat := strings.TrimSpace(c.Query("content_format"))
-	if strings.EqualFold(contentFormat, "all") {
+	if strings.EqualFold(contentFormat, "all") || contentFormat == "全部" {
 		contentFormat = ""
 	}
 
