@@ -25,6 +25,7 @@ import (
 	"xhs-pool/internal/platform/httpserver"
 	"xhs-pool/internal/platform/redbook"
 	"xhs-pool/internal/schedule"
+	"xhs-pool/internal/taxonomy"
 )
 
 func main() {
@@ -67,6 +68,19 @@ func main() {
 	}
 	cancelIndex()
 
+	taxonomyStore := taxonomy.NewMongoStore(store.Database)
+	taxonomyCtx, cancelTaxonomy := context.WithTimeout(context.Background(), 30*time.Second)
+	if err := taxonomyStore.EnsureIndexes(taxonomyCtx); err != nil {
+		cancelTaxonomy()
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+	taxonomyService := taxonomy.NewService(taxonomyStore)
+	if err := taxonomyService.Seed(taxonomyCtx); err != nil {
+		cancelTaxonomy()
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+	cancelTaxonomy()
+
 	authService := auth.NewService(auth.NewMongoStore(store.Database), cfg)
 
 	xhsClient := redbook.NewClient(cfg.Redbook)
@@ -84,6 +98,7 @@ func main() {
 		announcement.NewMongoRegistrationStore(store.Database),
 	)
 	announcementService.SetImageStore(announcement.NewMongoImageStore(store.Database))
+	announcementService.SetNormalizer(taxonomyService)
 	scheduleService := schedule.NewService(announcementService, accountService)
 
 	taskStore := collector.NewTaskStore(store.Database)
@@ -137,9 +152,9 @@ func main() {
 		log.Fatalf("[xhs-pool] %v", err)
 	}
 	adminSessions := adminauth.New(cfg.Admin)
-	adminHandler := admin.New(cfg, adminSessions, taskStore, scheduler, collectorService, announcementService, accountService, adminTpl)
+	adminHandler := admin.New(cfg, adminSessions, taskStore, scheduler, collectorService, announcementService, accountService, taxonomyService, adminTpl)
 
-	handler := httpserver.New(cfg, store, authService, accountService, accountSync, announcementService, scheduleService, collectorService)
+	handler := httpserver.New(cfg, store, authService, accountService, accountSync, announcementService, scheduleService, collectorService, taxonomyService)
 	handler.SetHTMLTemplate(adminTpl)
 	adminHandler.Register(handler.Group("/admin"))
 	if staticFS, staticErr := adminweb.StaticFS(); staticErr == nil {

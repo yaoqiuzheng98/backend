@@ -160,13 +160,13 @@ func (s *MongoStore) Match(ctx context.Context, owner string, query MatchQuery) 
 	and := make([]bson.M, 0, 2)
 	if query.Audience != "" {
 		and = append(and, bson.M{"$or": []bson.M{
-			{"audience": query.Audience},
+			{"audience": bson.M{"$in": stringValues(splitMatchValues(query.Audience))}},
 			{"audience": bson.M{"$in": []interface{}{"", nil}}},
 		}})
 	}
 	if query.CityTier != "" {
 		and = append(and, bson.M{"$or": []bson.M{
-			{"city_tier": query.CityTier},
+			{"city_tier": bson.M{"$in": stringValues(splitMatchValues(query.CityTier))}},
 			{"city_tier": bson.M{"$in": []interface{}{"", nil}}},
 		}})
 	}
@@ -197,6 +197,14 @@ func (s *MongoStore) Match(ctx context.Context, owner string, query MatchQuery) 
 		return nil, 0, fmt.Errorf("decode matched accounts: %w", err)
 	}
 	return items, total, nil
+}
+
+func stringValues(values []string) []interface{} {
+	out := make([]interface{}, 0, len(values))
+	for _, value := range values {
+		out = append(out, value)
+	}
+	return out
 }
 
 func (s *MongoStore) IsActive(ctx context.Context, owner string, id bson.ObjectID) (bool, error) {

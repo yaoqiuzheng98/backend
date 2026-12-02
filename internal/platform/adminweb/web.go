@@ -105,6 +105,18 @@ func funcMap() template.FuncMap {
 				return "text-bg-light"
 			}
 		},
+		"taxonomySourceLabel": func(value string) string {
+			switch value {
+			case "seed":
+				return "内置"
+			case "admin":
+				return "后台"
+			case "system":
+				return "系统"
+			default:
+				return value
+			}
+		},
 		"taskStatusLabel": func(value string) string {
 			switch value {
 			case "ok":

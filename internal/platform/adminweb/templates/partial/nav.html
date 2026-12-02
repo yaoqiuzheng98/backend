@@ -9,6 +9,7 @@
       <ul class="navbar-nav me-auto mb-2 mb-lg-0">
         <li class="nav-item"><a class="nav-link {{if eq .Path "/admin/collectors"}}active{{end}}" href="/admin/collectors">采集任务</a></li>
         <li class="nav-item"><a class="nav-link {{if eq .Path "/admin/announcements"}}active{{end}}" href="/admin/announcements">通告列表</a></li>
+        <li class="nav-item"><a class="nav-link {{if eq .Path "/admin/taxonomies"}}active{{end}}" href="/admin/taxonomies">归一化字典</a></li>
       </ul>
       <div class="d-flex align-items-center gap-3 py-2 py-lg-0">
         <span class="text-white-50 small">{{.Admin}}</span>

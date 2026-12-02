@@ -65,6 +65,14 @@ func (f *fakeAnnouncementStore) AdminList(_ context.Context, _ announcement.Admi
 	return nil, 0, nil
 }
 
+func (f *fakeAnnouncementStore) ListAll(_ context.Context, _, _ int) ([]announcement.Announcement, error) {
+	return nil, nil
+}
+
+func (f *fakeAnnouncementStore) UpdateNormalized(_ context.Context, _ bson.ObjectID, _ bson.M) error {
+	return nil
+}
+
 func (f *fakeAnnouncementStore) SetRemovedAt(_ context.Context, _ string, _ bson.ObjectID, _ time.Time) error {
 	return nil
 }

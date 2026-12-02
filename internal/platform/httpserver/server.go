@@ -12,6 +12,7 @@ import (
 	"xhs-pool/internal/platform/config"
 	"xhs-pool/internal/platform/db"
 	"xhs-pool/internal/schedule"
+	"xhs-pool/internal/taxonomy"
 
 	"github.com/gin-gonic/gin"
 )
@@ -25,12 +26,13 @@ type Server struct {
 	announcements *announcement.Service
 	schedules     *schedule.Service
 	collector     *collector.Service
+	taxonomies    *taxonomy.Service
 }
 
-func New(cfg *config.Config, store *db.Store, authService *auth.Service, accounts *account.Service, accountSync *account.SyncManager, announcements *announcement.Service, schedules *schedule.Service, collectorService *collector.Service) *gin.Engine {
+func New(cfg *config.Config, store *db.Store, authService *auth.Service, accounts *account.Service, accountSync *account.SyncManager, announcements *announcement.Service, schedules *schedule.Service, collectorService *collector.Service, taxonomies *taxonomy.Service) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 
-	s := &Server{cfg: cfg, store: store, auth: authService, accounts: accounts, accountSync: accountSync, announcements: announcements, schedules: schedules, collector: collectorService}
+	s := &Server{cfg: cfg, store: store, auth: authService, accounts: accounts, accountSync: accountSync, announcements: announcements, schedules: schedules, collector: collectorService, taxonomies: taxonomies}
 	router := gin.New()
 	router.Use(gin.Logger(), gin.Recovery(), cors())
 

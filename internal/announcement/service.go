@@ -18,12 +18,27 @@ type Extractor interface {
 	ModelName() string
 }
 
+// Normalizer 把供应商的自由文本归一化到我们的有限枚举。
+type Normalizer interface {
+	Brand(ctx context.Context, raw string) string
+	Category(ctx context.Context, raw string) string
+	Audience(ctx context.Context, raw string) string
+	City(ctx context.Context, raw string) string
+	CityTier(ctx context.Context, raw string) string
+	ContentFormat(ctx context.Context, raw string) string
+}
+
 type Service struct {
 	store         Store
 	registrations RegistrationStore
 	extractor     Extractor
+	normalizer    Normalizer
 	images        ImageStore
 	httpClient    *http.Client
+}
+
+func (s *Service) SetNormalizer(normalizer Normalizer) {
+	s.normalizer = normalizer
 }
 
 func NewService(store Store, extractor Extractor, registrations RegistrationStore) *Service {
@@ -107,12 +122,13 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 		Content:          content,
 		Brand:            truncateRunes(brand, 80),
 		Product:          truncateRunes(ex.Product, 100),
-		Category:         truncateRunes(ex.Category, 30),
-		Audience:         truncateRunes(ex.Audience, 30),
-		CityTier:         truncateRunes(ex.CityTier, 30),
+		Category:         truncateRunes(ex.Category, 120),
+		Audience:         truncateRunes(ex.Audience, 60),
+		City:             truncateRunes(ex.City, 120),
+		CityTier:         truncateRunes(ex.CityTier, 60),
 		FansMin:          nonNegative(int(ex.FansMin)),
 		FansMax:          nonNegative(int(ex.FansMax)),
-		ContentFormat:    truncateRunes(ex.ContentFormat, 30),
+		ContentFormat:    truncateRunes(ex.ContentFormat, 60),
 		Budget:           truncateRunes(ex.Budget, 200),
 		Deadline:         truncateRunes(ex.Deadline, 200),
 		Contact:          truncateRunes(ex.Contact, 200),
@@ -127,6 +143,8 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 		CreatedAt:        now,
 		UpdatedAt:        now,
 	}
+
+	s.normalizeAnnouncement(ctx, item)
 
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -184,13 +202,13 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 		Content:          content,
 		Brand:            truncateRunes(strings.TrimSpace(input.Brand), 80),
 		Product:          truncateRunes(strings.TrimSpace(input.Product), 100),
-		Category:         truncateRunes(strings.TrimSpace(input.Category), 30),
-		Audience:         truncateRunes(strings.TrimSpace(input.Audience), 30),
-		City:             truncateRunes(strings.TrimSpace(input.City), 60),
-		CityTier:         truncateRunes(strings.TrimSpace(input.CityTier), 30),
+		Category:         truncateRunes(strings.TrimSpace(input.Category), 120),
+		Audience:         truncateRunes(strings.TrimSpace(input.Audience), 60),
+		City:             truncateRunes(strings.TrimSpace(input.City), 120),
+		CityTier:         truncateRunes(strings.TrimSpace(input.CityTier), 60),
 		FansMin:          nonNegative(input.FansMin),
 		FansMax:          nonNegative(input.FansMax),
-		ContentFormat:    truncateRunes(strings.TrimSpace(input.ContentFormat), 30),
+		ContentFormat:    truncateRunes(strings.TrimSpace(input.ContentFormat), 60),
 		Budget:           truncateRunes(strings.TrimSpace(input.Budget), 200),
 		Deadline:         truncateRunes(strings.TrimSpace(input.Deadline), 200),
 		Contact:          truncateRunes(strings.TrimSpace(input.Contact), 200),
@@ -205,6 +223,8 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 		CreatedAt:        createdAt,
 		UpdatedAt:        now,
 	}
+
+	s.normalizeAnnouncement(ctx, item)
 
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -452,6 +472,77 @@ func (s *Service) List(ctx context.Context, owner string, query ListQuery) (List
 		Page:     query.Page,
 		PageSize: query.PageSize,
 	}, nil
+}
+
+func (s *Service) normalizeAnnouncement(ctx context.Context, item *Announcement) {
+	if s.normalizer == nil {
+		return
+	}
+	item.Brand = truncateRunes(s.normalizer.Brand(ctx, item.Brand), 80)
+	item.Category = truncateRunes(s.normalizer.Category(ctx, item.Category), 120)
+	item.Audience = truncateRunes(s.normalizer.Audience(ctx, item.Audience), 60)
+	item.City = truncateRunes(s.normalizer.City(ctx, item.City), 120)
+	tier := s.normalizer.CityTier(ctx, item.City)
+	if tier == "" {
+		tier = s.normalizer.CityTier(ctx, item.CityTier)
+	}
+	item.CityTier = truncateRunes(tier, 60)
+	item.ContentFormat = truncateRunes(s.normalizer.ContentFormat(ctx, item.ContentFormat), 60)
+}
+
+func (s *Service) normalizedFields(ctx context.Context, item *Announcement) bson.M {
+	if s.normalizer == nil {
+		return nil
+	}
+	fields := bson.M{}
+	set := func(key, current, next string, limit int) {
+		next = truncateRunes(next, limit)
+		if next != "" && next != current {
+			fields[key] = next
+		}
+	}
+	set("brand", item.Brand, s.normalizer.Brand(ctx, item.Brand), 80)
+	set("category", item.Category, s.normalizer.Category(ctx, item.Category), 120)
+	set("audience", item.Audience, s.normalizer.Audience(ctx, item.Audience), 60)
+	set("city", item.City, s.normalizer.City(ctx, item.City), 120)
+	tier := s.normalizer.CityTier(ctx, item.City)
+	if tier == "" {
+		tier = s.normalizer.CityTier(ctx, item.CityTier)
+	}
+	set("city_tier", item.CityTier, tier, 60)
+	set("content_format", item.ContentFormat, s.normalizer.ContentFormat(ctx, item.ContentFormat), 60)
+	return fields
+}
+
+// Renormalize 按当前字典重新归一化历史通告，供后台修改别名后刷新数据。
+func (s *Service) Renormalize(ctx context.Context) (int, error) {
+	if s.normalizer == nil {
+		return 0, nil
+	}
+	const batchSize = 200
+	updated := 0
+	skip := 0
+	for {
+		items, err := s.store.ListAll(ctx, skip, batchSize)
+		if err != nil {
+			return updated, err
+		}
+		if len(items) == 0 {
+			break
+		}
+		for i := range items {
+			fields := s.normalizedFields(ctx, &items[i])
+			if len(fields) == 0 {
+				continue
+			}
+			if err := s.store.UpdateNormalized(ctx, items[i].ID, fields); err != nil {
+				return updated, err
+			}
+			updated++
+		}
+		skip += len(items)
+	}
+	return updated, nil
 }
 
 func sanitizeTags(tags []string) []string {

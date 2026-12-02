@@ -22,6 +22,8 @@ type Store interface {
 	AdminList(ctx context.Context, query AdminListQuery) ([]ListRow, int64, error)
 	SetImages(ctx context.Context, owner string, id bson.ObjectID, paths []string, ids []bson.ObjectID) error
 	SetRemovedAt(ctx context.Context, owner string, id bson.ObjectID, at time.Time) error
+	ListAll(ctx context.Context, skip, limit int) ([]Announcement, error)
+	UpdateNormalized(ctx context.Context, id bson.ObjectID, fields bson.M) error
 }
 
 type MongoStore struct {
@@ -306,6 +308,36 @@ func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *An
 		return bson.NilObjectID, false, fmt.Errorf("find collected announcement id: %w", err)
 	}
 	return row.ID, result.UpsertedCount > 0, nil
+}
+
+func (s *MongoStore) ListAll(ctx context.Context, skip, limit int) ([]Announcement, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	cursor, err := s.collection.Find(ctx, bson.M{}, options.Find().
+		SetSort(bson.D{{Key: "_id", Value: 1}}).
+		SetSkip(int64(skip)).
+		SetLimit(int64(limit)))
+	if err != nil {
+		return nil, fmt.Errorf("list all announcements: %w", err)
+	}
+	defer cursor.Close(ctx)
+	items := make([]Announcement, 0, limit)
+	if err := cursor.All(ctx, &items); err != nil {
+		return nil, fmt.Errorf("decode all announcements: %w", err)
+	}
+	return items, nil
+}
+
+func (s *MongoStore) UpdateNormalized(ctx context.Context, id bson.ObjectID, fields bson.M) error {
+	if len(fields) == 0 {
+		return nil
+	}
+	fields["updated_at"] = time.Now().UTC()
+	if _, err := s.collection.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$set": fields}); err != nil {
+		return fmt.Errorf("update normalized announcement: %w", err)
+	}
+	return nil
 }
 
 // SetImages 只更新图片引用，不触碰报名记录。

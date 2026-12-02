@@ -113,6 +113,7 @@ type Extraction struct {
 	Product       string     `json:"product"`
 	Category      string     `json:"category"`
 	Audience      string     `json:"audience"`
+	City          string     `json:"city"`
 	CityTier      string     `json:"city_tier"`
 	FansMin       FlexInt    `json:"fans_min"`
 	FansMax       FlexInt    `json:"fans_max"`
@@ -131,12 +132,13 @@ const systemPrompt = `你是小红书品牌合作通告的信息抽取助手。�
 - title: 通告标题，最多 60 字
 - brand: 品牌名
 - product: 产品/服务
-- category: 赛道，只能取 美妆/穿搭/家居/数码/母婴/美食/旅行/健身/其他
-- audience: 受众，只能取 女性向/男性向/不限
+- category: 赛道/类型，多个用 / 分隔；优先使用 美食/探店/颜值/美妆/护肤/穿搭/时尚/母婴/育儿/亲子/运动/足球/篮球/亲子运动/户外/健身/家居/数码/旅行/汽车/宠物/游戏/影视/音乐/舞蹈/摄影/情感/职场/财经/教育/校园/生活/娱乐/动漫/艺术/设计/婚礼/健康/三农/手工/潮玩/其他
+- audience: 受众，多个用 / 分隔；只能取 女性向/男性向/亲子/母婴/学生/职场/中老年/泛人群/不限
+- city: 地区/城市，多个用 / 分隔，如 上海/杭州；未知填空字符串
 - city_tier: 城市等级，只能取 一线城市/新一线城市/二线城市/三线及以下/不限
 - fans_min: 最小粉丝数，整数，未知填 0
 - fans_max: 最大粉丝数，整数，未知填 0
-- content_format: 内容形式，只能取 图文/视频/不限
+- content_format: 内容形式，只能取 图文/视频/直播/图文视频/线下/不限
 - budget: 预算，保留原文表述
 - deadline: 截止时间，保留原文表述
 - contact: 联系方式，保留原文

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"crypto/subtle"
+	"fmt"
 	"html/template"
 	"log"
 	"net/http"
@@ -16,8 +17,10 @@ import (
 	"xhs-pool/internal/platform/adminauth"
 	"xhs-pool/internal/platform/adminweb"
 	"xhs-pool/internal/platform/config"
+	"xhs-pool/internal/taxonomy"
 
 	"github.com/gin-gonic/gin"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 const (
@@ -33,6 +36,7 @@ type Handler struct {
 	collector     *collector.Service
 	announcements *announcement.Service
 	accounts      *account.Service
+	taxonomies    *taxonomy.Service
 	tpl           *template.Template
 }
 
@@ -44,6 +48,7 @@ func New(
 	collectorService *collector.Service,
 	announcements *announcement.Service,
 	accounts *account.Service,
+	taxonomies *taxonomy.Service,
 	tpl *template.Template,
 ) *Handler {
 	return &Handler{
@@ -54,6 +59,7 @@ func New(
 		collector:     collectorService,
 		announcements: announcements,
 		accounts:      accounts,
+		taxonomies:    taxonomies,
 		tpl:           tpl,
 	}
 }
@@ -71,6 +77,10 @@ func (h *Handler) Register(g *gin.RouterGroup) {
 	a.POST("/collectors/:provider/run", h.triggerCollector)
 	a.GET("/announcements", h.announcementsPage)
 	a.GET("/announcements/:id", h.announcementDetailPage)
+	a.GET("/taxonomies", h.taxonomiesPage)
+	a.POST("/taxonomies", h.saveTaxonomy)
+	a.POST("/taxonomies/:id/toggle", h.toggleTaxonomy)
+	a.POST("/taxonomies/renormalize", h.renormalizeAnnouncements)
 }
 
 func (h *Handler) home(c *gin.Context) {
@@ -369,6 +379,152 @@ func (h *Handler) announcementDetailPage(c *gin.Context) {
 			"Counts":        counts,
 		},
 	})
+}
+
+func (h *Handler) taxonomiesPage(c *gin.Context) {
+	kind := strings.TrimSpace(c.Query("kind"))
+	if !taxonomy.ValidKind(kind) {
+		kind = taxonomy.KindRegion
+	}
+	keyword := strings.TrimSpace(c.Query("keyword"))
+	entries, err := h.taxonomies.List(c.Request.Context(), kind, true)
+	if err != nil {
+		adminweb.SetFlash(c, "加载归一化字典失败: "+err.Error())
+	}
+	if keyword != "" {
+		entries = filterTaxonomyEntries(entries, keyword)
+	}
+
+	var edit *taxonomy.Entry
+	if raw := strings.TrimSpace(c.Query("edit")); raw != "" {
+		if id, err := bson.ObjectIDFromHex(raw); err == nil {
+			if item, err := h.taxonomies.Get(c.Request.Context(), id); err == nil {
+				edit = item
+			}
+		}
+	}
+	cityTiers, _ := h.taxonomies.Names(c.Request.Context(), taxonomy.KindCityTier)
+
+	h.render(c, "admin/taxonomies", adminweb.Page{
+		Title: "归一化字典",
+		Data: gin.H{
+			"Kinds":     taxonomy.Kinds(),
+			"Kind":      kind,
+			"KindLabel": taxonomy.KindLabel(kind),
+			"Keyword":   keyword,
+			"Entries":   entries,
+			"Edit":      edit,
+			"CityTiers": cityTiers,
+		},
+	})
+}
+
+func (h *Handler) saveTaxonomy(c *gin.Context) {
+	kind := strings.TrimSpace(c.PostForm("kind"))
+	if !taxonomy.ValidKind(kind) {
+		kind = taxonomy.KindRegion
+	}
+	entry := taxonomy.Entry{
+		Kind:       kind,
+		Code:       strings.TrimSpace(c.PostForm("code")),
+		Name:       strings.TrimSpace(c.PostForm("name")),
+		Aliases:    splitTaxonomyAliases(c.PostForm("aliases")),
+		ParentCode: strings.TrimSpace(c.PostForm("parent_code")),
+		Sort:       parseInt(c.PostForm("sort"), 0),
+		Enabled:    c.PostForm("enabled") != "",
+	}
+	if kind == taxonomy.KindRegion {
+		entry.CityTier = strings.TrimSpace(c.PostForm("city_tier"))
+	}
+	entry.Source = taxonomy.SourceAdmin
+	if raw := strings.TrimSpace(c.PostForm("id")); raw != "" {
+		if id, err := bson.ObjectIDFromHex(raw); err == nil {
+			if existing, err := h.taxonomies.Get(c.Request.Context(), id); err == nil {
+				entry.ID = existing.ID
+				entry.CreatedAt = existing.CreatedAt
+			}
+		}
+	}
+	if err := h.taxonomies.Upsert(c.Request.Context(), &entry); err != nil {
+		adminweb.SetFlash(c, "保存失败: "+err.Error())
+	} else {
+		adminweb.SetFlash(c, "字典项已保存")
+	}
+	c.Redirect(http.StatusFound, "/admin/taxonomies?kind="+url.QueryEscape(kind))
+}
+
+func (h *Handler) toggleTaxonomy(c *gin.Context) {
+	id, err := bson.ObjectIDFromHex(c.Param("id"))
+	if err != nil {
+		adminweb.SetFlash(c, "字典项不存在")
+		c.Redirect(http.StatusFound, "/admin/taxonomies")
+		return
+	}
+	item, err := h.taxonomies.Get(c.Request.Context(), id)
+	if err != nil {
+		adminweb.SetFlash(c, "字典项不存在")
+		c.Redirect(http.StatusFound, "/admin/taxonomies")
+		return
+	}
+	if err := h.taxonomies.SetEnabled(c.Request.Context(), id, !item.Enabled); err != nil {
+		adminweb.SetFlash(c, "操作失败: "+err.Error())
+	} else if item.Enabled {
+		adminweb.SetFlash(c, "已停用「"+item.Name+"」")
+	} else {
+		adminweb.SetFlash(c, "已启用「"+item.Name+"」")
+	}
+	c.Redirect(http.StatusFound, "/admin/taxonomies?kind="+url.QueryEscape(item.Kind))
+}
+
+func (h *Handler) renormalizeAnnouncements(c *gin.Context) {
+	kind := strings.TrimSpace(c.PostForm("kind"))
+	if !taxonomy.ValidKind(kind) {
+		kind = taxonomy.KindRegion
+	}
+	count, err := h.announcements.Renormalize(c.Request.Context())
+	if err != nil {
+		adminweb.SetFlash(c, "重新归一化失败: "+err.Error())
+	} else {
+		adminweb.SetFlash(c, fmt.Sprintf("已重新归一化 %d 条通告", count))
+	}
+	c.Redirect(http.StatusFound, "/admin/taxonomies?kind="+url.QueryEscape(kind))
+}
+
+func filterTaxonomyEntries(entries []taxonomy.Entry, keyword string) []taxonomy.Entry {
+	keyword = strings.ToLower(strings.TrimSpace(keyword))
+	if keyword == "" {
+		return entries
+	}
+	out := make([]taxonomy.Entry, 0)
+	for _, entry := range entries {
+		haystack := strings.ToLower(entry.Name + " " + entry.Code + " " + strings.Join(entry.Aliases, " "))
+		if strings.Contains(haystack, keyword) {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+func splitTaxonomyAliases(value string) []string {
+	fields := strings.FieldsFunc(value, func(r rune) bool {
+		switch r {
+		case '\n', '\r', ',', '，', ';', '；', '、':
+			return true
+		default:
+			return false
+		}
+	})
+	out := make([]string, 0, len(fields))
+	seen := make(map[string]bool)
+	for _, field := range fields {
+		field = strings.TrimSpace(field)
+		if field == "" || seen[field] {
+			continue
+		}
+		seen[field] = true
+		out = append(out, field)
+	}
+	return out
 }
 
 func (h *Handler) crabOptions(task collector.Task) collector.CrabOptions {

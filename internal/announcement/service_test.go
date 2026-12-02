@@ -26,6 +26,50 @@ func (f *fakeExtractor) ModelName() string {
 	return f.model
 }
 
+type fakeNormalizer struct{}
+
+func (fakeNormalizer) Brand(_ context.Context, raw string) string {
+	if raw == "costco" {
+		return "开市客"
+	}
+	return raw
+}
+
+func (fakeNormalizer) Category(_ context.Context, raw string) string {
+	if raw == "足球垂类" {
+		return "足球"
+	}
+	return raw
+}
+
+func (fakeNormalizer) Audience(_ context.Context, raw string) string {
+	if raw == "女性" {
+		return "女性向"
+	}
+	return raw
+}
+
+func (fakeNormalizer) City(_ context.Context, raw string) string {
+	if raw == "上海市" {
+		return "上海"
+	}
+	return raw
+}
+
+func (fakeNormalizer) CityTier(_ context.Context, raw string) string {
+	if raw == "上海" {
+		return "一线城市"
+	}
+	return raw
+}
+
+func (fakeNormalizer) ContentFormat(_ context.Context, raw string) string {
+	if raw == "短视频" {
+		return "视频"
+	}
+	return raw
+}
+
 type fakeStore struct {
 	inserted      *Announcement
 	upserted      *Announcement
@@ -93,6 +137,14 @@ func (f *fakeStore) SetImages(_ context.Context, _ string, id bson.ObjectID, pat
 	}
 	f.item.Images = paths
 	f.item.ImageIDs = ids
+	return nil
+}
+
+func (f *fakeStore) ListAll(_ context.Context, _, _ int) ([]Announcement, error) {
+	return nil, nil
+}
+
+func (f *fakeStore) UpdateNormalized(_ context.Context, _ bson.ObjectID, _ bson.M) error {
 	return nil
 }
 
@@ -230,6 +282,65 @@ func newTestService(store Store, extractor Extractor, registrations Registration
 		registrations = &fakeRegistrationStore{}
 	}
 	return NewService(store, extractor, registrations)
+}
+
+func TestImportAppliesNormalizer(t *testing.T) {
+	store := &fakeStore{}
+	extractor := &fakeExtractor{model: "fake", out: deepseek.Extraction{
+		Title:         "归一化测试",
+		Category:      "足球垂类",
+		Audience:      "女性",
+		City:          "上海市",
+		CityTier:      "一线",
+		ContentFormat: "短视频",
+		Brand:         "costco",
+	}}
+	service := newTestService(store, extractor, nil)
+	service.SetNormalizer(fakeNormalizer{})
+
+	_, err := service.Import(context.Background(), "owner-a", ImportInput{Content: "正文"})
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if store.inserted.Category != "足球" || store.inserted.Audience != "女性向" {
+		t.Fatalf("category/audience = %s/%s", store.inserted.Category, store.inserted.Audience)
+	}
+	if store.inserted.City != "上海" || store.inserted.CityTier != "一线城市" {
+		t.Fatalf("city/tier = %s/%s", store.inserted.City, store.inserted.CityTier)
+	}
+	if store.inserted.ContentFormat != "视频" || store.inserted.Brand != "开市客" {
+		t.Fatalf("format/brand = %s/%s", store.inserted.ContentFormat, store.inserted.Brand)
+	}
+}
+
+func TestUpsertCollectedAppliesNormalizer(t *testing.T) {
+	store := &fakeStore{upsertCreated: true}
+	service := newTestService(store, nil, nil)
+	service.SetNormalizer(fakeNormalizer{})
+
+	_, _, err := service.UpsertCollected(context.Background(), "owner-a", CollectedInput{
+		Source:        "crab",
+		ExternalID:    "task-1",
+		Title:         "归一化测试",
+		Content:       "正文",
+		Category:      "足球垂类",
+		Audience:      "女性",
+		City:          "上海市",
+		ContentFormat: "短视频",
+		Brand:         "costco",
+	})
+	if err != nil {
+		t.Fatalf("UpsertCollected: %v", err)
+	}
+	if store.upserted.Category != "足球" || store.upserted.Audience != "女性向" {
+		t.Fatalf("category/audience = %s/%s", store.upserted.Category, store.upserted.Audience)
+	}
+	if store.upserted.City != "上海" || store.upserted.CityTier != "一线城市" {
+		t.Fatalf("city/tier = %s/%s", store.upserted.City, store.upserted.CityTier)
+	}
+	if store.upserted.ContentFormat != "视频" || store.upserted.Brand != "开市客" {
+		t.Fatalf("format/brand = %s/%s", store.upserted.ContentFormat, store.upserted.Brand)
+	}
 }
 
 func TestImportDerivesTitleAndSource(t *testing.T) {

@@ -361,6 +361,7 @@ func (p *CrabProvider) mapTask(ctx context.Context, task crabTask, needsDetail b
 		Brand:         strings.TrimSpace(task.Brand),
 		Product:       crabProductName(task.Product),
 		Category:      strings.Join(nonEmptyStrings(task.KolDomains), "/"),
+		Audience:      crabAudience(task),
 		City:          p.cityFor(ctx, task.Location),
 		FansMin:       task.FansThreshold,
 		FansMax:       task.MaxFans,
@@ -442,6 +443,20 @@ type crabLocationsResponse struct {
 	Code int            `json:"code"`
 	Msg  string         `json:"msg"`
 	Data []crabLocation `json:"data"`
+}
+
+// crabAudience 从供应商标签推断受众；真正的归一化由 taxonomy 层完成。
+func crabAudience(task crabTask) string {
+	audiences := make([]string, 0, 2)
+	for _, tag := range task.Tags {
+		switch tag {
+		case "motherhood", "baby":
+			audiences = append(audiences, "母婴")
+		case "parenting", "family":
+			audiences = append(audiences, "亲子")
+		}
+	}
+	return strings.Join(dedupeStrings(audiences), "/")
 }
 
 func crabImageURLs(task crabTask) []string {
