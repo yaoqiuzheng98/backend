@@ -343,6 +343,7 @@ func TestImportAppliesNormalizer(t *testing.T) {
 		City:          "上海市",
 		CityTier:      "一线",
 		ContentFormat: "短视频",
+		Budget:        "100-2000 元",
 		Brand:         "costco",
 		Tags:          deepseek.StringList{"足球垂类", "上海市", "小红书"},
 	}}
@@ -366,6 +367,9 @@ func TestImportAppliesNormalizer(t *testing.T) {
 	}
 	if len(store.inserted.Tags) != 2 || store.inserted.Tags[0] != "足球" || store.inserted.Tags[1] != "小红书" {
 		t.Fatalf("tags = %v", store.inserted.Tags)
+	}
+	if store.inserted.BudgetValue != 2000 {
+		t.Fatalf("budget value = %d, want 2000", store.inserted.BudgetValue)
 	}
 	raw := rawStore.items[store.inserted.ID]
 	if raw == nil {
@@ -396,6 +400,7 @@ func TestUpsertCollectedAppliesNormalizer(t *testing.T) {
 		Audience:      "女性",
 		City:          "上海市",
 		ContentFormat: "短视频",
+		Budget:        "500-3000 元",
 		Brand:         "costco",
 	})
 	if err != nil {
@@ -409,6 +414,9 @@ func TestUpsertCollectedAppliesNormalizer(t *testing.T) {
 	}
 	if store.upserted.ContentFormat != "视频" || store.upserted.Brand != "开市客" {
 		t.Fatalf("format/brand = %s/%s", store.upserted.ContentFormat, store.upserted.Brand)
+	}
+	if store.upserted.BudgetValue != 3000 {
+		t.Fatalf("budget value = %d, want 3000", store.upserted.BudgetValue)
 	}
 	raw := rawStore.items[store.upserted.ID]
 	if raw == nil {

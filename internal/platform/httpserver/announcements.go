@@ -72,10 +72,21 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 		return
 	}
 
+	sortBy := strings.ToLower(strings.TrimSpace(c.Query("sort")))
+	switch sortBy {
+	case "", "default":
+		sortBy = ""
+	case "budget_desc":
+	default:
+		fail(c, http.StatusBadRequest, "排序参数错误")
+		return
+	}
+
 	result, err := s.announcements.List(c.Request.Context(), currentOpenID(c), announcement.ListQuery{
 		Keyword:    strings.TrimSpace(c.Query("keyword")),
 		Status:     status,
 		Visibility: visibility,
+		Sort:       sortBy,
 		Page:       positiveInt(c.Query("page"), 1),
 		PageSize:   positiveInt(c.Query("page_size"), 20),
 	})

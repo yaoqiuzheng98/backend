@@ -216,6 +216,65 @@ func TestMongoListVisibility(t *testing.T) {
 	}
 }
 
+// TestMongoListBudgetSort 验证预算降序和默认时间排序。
+func TestMongoListBudgetSort(t *testing.T) {
+	client := testMongo(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	db := testDatabase(t, client, "assistant_announcement_sort_test")
+	store := NewMongoStore(db)
+	now := time.Now().UTC()
+	docs := []bson.M{
+		{
+			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
+			"visibility": VisibilityPublic, "external_id": "budget-low", "title": "低预算",
+			"budget": "100 元", "budget_value": 100, "created_at": now.Add(-2 * time.Minute),
+		},
+		{
+			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
+			"visibility": VisibilityPublic, "external_id": "budget-high", "title": "高预算",
+			"budget": "5000 元", "budget_value": 5000, "created_at": now.Add(-1 * time.Minute),
+		},
+		{
+			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
+			"visibility": VisibilityPublic, "external_id": "budget-zero", "title": "无现金预算",
+			"budget": "佣金 10%", "budget_value": 0, "created_at": now,
+		},
+	}
+	if _, err := db.Collection("announcements").InsertMany(ctx, docs); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	rows, total, err := store.List(ctx, "user-a", ListQuery{
+		Visibility: VisibilityPublic,
+		Sort:       "budget_desc",
+		Page:       1,
+		PageSize:   20,
+	})
+	if err != nil {
+		t.Fatalf("list budget: %v", err)
+	}
+	if total != 3 || len(rows) != 3 {
+		t.Fatalf("total/items = %d/%d", total, len(rows))
+	}
+	if rows[0].Budget != "5000 元" || rows[1].Budget != "100 元" || rows[2].Budget != "佣金 10%" {
+		t.Fatalf("budget order = %q, %q, %q", rows[0].Budget, rows[1].Budget, rows[2].Budget)
+	}
+
+	rows, _, err = store.List(ctx, "user-a", ListQuery{
+		Visibility: VisibilityPublic,
+		Page:       1,
+		PageSize:   20,
+	})
+	if err != nil {
+		t.Fatalf("list default: %v", err)
+	}
+	if rows[0].Title != "无现金预算" || rows[1].Title != "高预算" || rows[2].Title != "低预算" {
+		t.Fatalf("default order = %q, %q, %q", rows[0].Title, rows[1].Title, rows[2].Title)
+	}
+}
+
 // TestMongoUpsertCollectedShared 需要本地 Mongo；连不上自动 Skip。
 func TestMongoUpsertCollectedShared(t *testing.T) {
 	client := testMongo(t)

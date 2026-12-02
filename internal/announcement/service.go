@@ -575,6 +575,7 @@ func (s *Service) List(ctx context.Context, owner string, query ListQuery) (List
 }
 
 func (s *Service) normalizeAnnouncement(ctx context.Context, item *Announcement) {
+	item.BudgetValue = budgetSortValue(item.Budget)
 	if s.normalizer == nil {
 		return
 	}
@@ -610,10 +611,13 @@ func (s *Service) normalizeTags(ctx context.Context, tags []string) []string {
 }
 
 func (s *Service) normalizedFields(ctx context.Context, item *Announcement) bson.M {
-	if s.normalizer == nil {
-		return nil
-	}
 	fields := bson.M{}
+	if value := budgetSortValue(item.Budget); value != item.BudgetValue {
+		fields["budget_value"] = value
+	}
+	if s.normalizer == nil {
+		return fields
+	}
 	set := func(key, current, next string, limit int) {
 		next = truncateRunes(next, limit)
 		if next != "" && next != current {
@@ -670,6 +674,9 @@ func (s *Service) normalizedFieldsFromRaw(ctx context.Context, current *Announce
 		if tags := s.normalizeTags(ctx, raw.Tags); !slices.Equal(tags, current.Tags) {
 			fields["tags"] = tags
 		}
+	}
+	if value := budgetSortValue(current.Budget); value != current.BudgetValue {
+		fields["budget_value"] = value
 	}
 	return fields
 }

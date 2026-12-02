@@ -127,7 +127,7 @@ func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([
 			{"brand": pattern},
 		}}}
 	}
-	return s.aggregate(ctx, owner, filter, query.Status, query.Page, query.PageSize)
+	return s.aggregate(ctx, owner, filter, query.Status, query.Sort, query.Page, query.PageSize)
 }
 
 // AdminList 后台全量列表，支持供应商/标题/地区/赛道/状态/归属用户筛选。
@@ -166,12 +166,12 @@ func (s *MongoStore) AdminList(ctx context.Context, query AdminListQuery) ([]Lis
 	if query.Status != StatusRemoved {
 		filter["removed_at"] = nil
 	}
-	return s.aggregate(ctx, "", filter, query.Status, query.Page, query.PageSize)
+	return s.aggregate(ctx, "", filter, query.Status, "", query.Page, query.PageSize)
 }
 
 // aggregate 把通告和报名汇总一起查出来。
 // owner 非空时只统计该用户的报名，后台传空字符串统计全部用户。
-func (s *MongoStore) aggregate(ctx context.Context, owner string, filter bson.M, status string, page, pageSize int) ([]ListRow, int64, error) {
+func (s *MongoStore) aggregate(ctx context.Context, owner string, filter bson.M, status, sortBy string, page, pageSize int) ([]ListRow, int64, error) {
 	userRegistrations := any("$_registrations")
 	if owner != "" {
 		userRegistrations = bson.M{"$filter": bson.M{
@@ -206,8 +206,19 @@ func (s *MongoStore) aggregate(ctx context.Context, owner string, filter bson.M,
 	if condition := listStatusFilter(status); condition != nil {
 		pipeline = append(pipeline, bson.D{{Key: "$match", Value: condition}})
 	}
+	sortStage := bson.D{
+		{Key: "created_at", Value: -1},
+		{Key: "_id", Value: -1},
+	}
+	if sortBy == "budget_desc" {
+		sortStage = bson.D{
+			{Key: "budget_value", Value: -1},
+			{Key: "created_at", Value: -1},
+			{Key: "_id", Value: -1},
+		}
+	}
 	pipeline = append(pipeline,
-		bson.D{{Key: "$sort", Value: bson.M{"created_at": -1}}},
+		bson.D{{Key: "$sort", Value: sortStage}},
 		bson.D{{Key: "$facet", Value: bson.M{
 			"items": mongo.Pipeline{
 				{{Key: "$skip", Value: int64((page - 1) * pageSize)}},
@@ -300,6 +311,7 @@ func (s *MongoStore) UpsertCollected(ctx context.Context, owner string, item *An
 			"fans_max":          item.FansMax,
 			"content_format":    item.ContentFormat,
 			"budget":            item.Budget,
+			"budget_value":      item.BudgetValue,
 			"deadline":          item.Deadline,
 			"contact":           item.Contact,
 			"summary":           item.Summary,

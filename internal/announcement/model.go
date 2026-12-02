@@ -75,6 +75,7 @@ type Announcement struct {
 	FansMax          int             `bson:"fans_max,omitempty" json:"fans_max"`
 	ContentFormat    string          `bson:"content_format,omitempty" json:"content_format,omitempty"`
 	Budget           string          `bson:"budget,omitempty" json:"budget,omitempty"`
+	BudgetValue      int             `bson:"budget_value,omitempty" json:"-"`
 	Deadline         string          `bson:"deadline,omitempty" json:"deadline,omitempty"`
 	Contact          string          `bson:"contact,omitempty" json:"contact,omitempty"`
 	Summary          string          `bson:"summary,omitempty" json:"summary,omitempty"`
@@ -235,6 +236,7 @@ type ListQuery struct {
 	Keyword    string
 	Status     string
 	Visibility string
+	Sort       string
 	Page       int
 	PageSize   int
 }

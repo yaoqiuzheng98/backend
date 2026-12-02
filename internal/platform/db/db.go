@@ -170,6 +170,15 @@ func EnsureIndexes(ctx context.Context, s *Store) error {
 			collection: "announcements",
 			index: mongo.IndexModel{
 				Keys: bson.D{
+					{Key: "budget_value", Value: -1},
+					{Key: "created_at", Value: -1},
+				},
+			},
+		},
+		{
+			collection: "announcements",
+			index: mongo.IndexModel{
+				Keys: bson.D{
 					{Key: "source", Value: 1},
 					{Key: "external_id", Value: 1},
 					{Key: "visibility", Value: 1},

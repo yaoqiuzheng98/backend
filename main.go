@@ -80,6 +80,13 @@ func main() {
 	}
 	cancelRaw()
 
+	budgetCtx, cancelBudget := context.WithTimeout(context.Background(), 60*time.Second)
+	if err := announcement.MigrateAnnouncementBudgetValue(budgetCtx, store.Database); err != nil {
+		cancelBudget()
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+	cancelBudget()
+
 	indexCtx, cancelIndex := context.WithTimeout(context.Background(), 60*time.Second)
 	if err := db.EnsureIndexes(indexCtx, store); err != nil {
 		cancelIndex()
