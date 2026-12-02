@@ -362,14 +362,19 @@ func TestMongoListMatchable(t *testing.T) {
 	}
 	query.Region = ""
 
-	// 没有活跃账号时列表为空，不能退化成全部通告。
+	// 没有活跃账号时忽略 matchable，返回其他条件下的全部通告。
 	query.MatchAccounts = nil
 	rows, total, err = store.List(ctx, "user-a", query)
 	if err != nil {
 		t.Fatalf("list matchable no accounts: %v", err)
 	}
-	if total != 0 || len(rows) != 0 {
-		t.Fatalf("no accounts total/items = %d/%d", total, len(rows))
+	if total != 8 || len(rows) != 8 {
+		t.Fatalf("no accounts total/items = %d/%d, want 8/8", total, len(rows))
+	}
+	for _, row := range rows {
+		if row.Title == "removed" {
+			t.Fatalf("removed row leaked: %q", row.Title)
+		}
 	}
 }
 
