@@ -225,6 +225,23 @@ func TestBowlBudgetAndTiers(t *testing.T) {
 	}
 }
 
+func TestBowlShortContentFallback(t *testing.T) {
+	short := strings.Replace(bowlTestItem,
+		`"notificationDescription": "<h2>测试餐厅探店</h2><p>图文任务，车马费 50 元</p>"`,
+		`"notificationDescription": "<p>1</p>"`, 1)
+	p := NewBowlProvider(BowlOptions{})
+	draft, ok := p.mapNotice(json.RawMessage(short))
+	if !ok {
+		t.Fatal("mapNotice skipped item")
+	}
+	if draft.Title != "测试餐厅-探店" {
+		t.Fatalf("title = %q", draft.Title)
+	}
+	if !strings.Contains(draft.Content, "品牌：测试餐厅") || !strings.Contains(draft.Content, "预算：100 元") {
+		t.Fatalf("content = %q", draft.Content)
+	}
+}
+
 func TestBowlHelpers(t *testing.T) {
 	if got := parseBowlWan("0.5"); got != 5000 {
 		t.Fatalf("parse wan = %d", got)

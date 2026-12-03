@@ -263,15 +263,16 @@ func (p *BowlProvider) mapNotice(raw json.RawMessage) (Draft, bool) {
 		return Draft{}, false
 	}
 
-	content := bowlText(item.NotificationDescription)
+	rawContent := bowlText(item.NotificationDescription)
 	brand := bowlBrand(item)
-	title := bowlTitle(item, content, brand)
+	title := bowlTitle(item, rawContent, brand)
+	content := rawContent
+	if bowlContentTooShort(content) {
+		content = buildBowlContent(item, title, brand)
+	}
 	budget, tierText := bowlBudget(item)
 	if tierText != "" {
 		content = strings.TrimSpace(content + "\n\n" + tierText)
-	}
-	if content == "" {
-		content = buildBowlContent(item, title, brand)
 	}
 
 	publishedAt := parseBowlTime(item.CreatedAt)
@@ -390,6 +391,14 @@ func bowlBrand(item bowlNotice) string {
 	return ""
 }
 
+func bowlContentTooShort(content string) bool {
+	content = strings.TrimSpace(content)
+	if content == "" || content == "1" || content == "专用通告" {
+		return true
+	}
+	return len([]rune(content)) < 4
+}
+
 func bowlTitle(item bowlNotice, content, brand string) string {
 	title := strings.TrimSpace(item.Title)
 	runes := []rune(title)
@@ -406,7 +415,7 @@ func bowlTitle(item bowlNotice, content, brand string) string {
 			break
 		}
 	}
-	if first != "" {
+	if first != "" && len([]rune(first)) >= 2 {
 		return truncateRunes(first, 120)
 	}
 	return "一碗通告"
