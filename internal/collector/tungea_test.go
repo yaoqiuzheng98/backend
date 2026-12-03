@@ -37,8 +37,8 @@ const tungeaTestItem = `{
   "citiesStr": "北京市",
   "createTime": "2026-12-03 11:31:49",
   "collectTime": "2026-12-03 11:31:49",
-  "userPhone": "19922580737",
-  "userNickname": "Hattie",
+  "userPhone": "13800000000",
+  "userNickname": "测试用户",
   "sourcePlatform": "探鲸",
   "applyLink": "https://example.com/apply"
 }`
