@@ -49,7 +49,7 @@ func (s *MongoStore) Insert(ctx context.Context, item *Announcement) error {
 func visibleBranches(owner string) []bson.M {
 	return []bson.M{
 		{"visibility": VisibilityPublic},
-		{"visibility": bson.M{"$exists": false}, "source": bson.M{"$in": []string{SourceCrab, SourceTungea}}},
+		{"visibility": bson.M{"$exists": false}, "source": bson.M{"$in": []string{SourceCrab, SourceTungea, SourceBowl}}},
 		{"owner_openid": owner, "$or": []bson.M{
 			{"visibility": VisibilityPrivate},
 			{"visibility": bson.M{"$exists": false}},
@@ -91,14 +91,14 @@ func visibilityFilter(owner, visibility string) bson.M {
 	case VisibilityPublic:
 		return bson.M{"$or": []bson.M{
 			{"visibility": VisibilityPublic},
-			{"visibility": bson.M{"$exists": false}, "source": bson.M{"$in": []string{SourceCrab, SourceTungea}}},
+			{"visibility": bson.M{"$exists": false}, "source": bson.M{"$in": []string{SourceCrab, SourceTungea, SourceBowl}}},
 		}}
 	case VisibilityPrivate:
 		return bson.M{
 			"owner_openid": owner,
 			"$or": []bson.M{
 				{"visibility": VisibilityPrivate},
-				{"visibility": bson.M{"$exists": false}, "source": bson.M{"$nin": []string{SourceCrab, SourceTungea}}},
+				{"visibility": bson.M{"$exists": false}, "source": bson.M{"$nin": []string{SourceCrab, SourceTungea, SourceBowl}}},
 			},
 		}
 	default:
@@ -433,7 +433,7 @@ func (s *MongoStore) SetRemovedAt(ctx context.Context, owner string, id bson.Obj
 		"removed_at":   nil,
 		"$or": []bson.M{
 			{"visibility": VisibilityPrivate},
-			{"visibility": bson.M{"$exists": false}, "source": bson.M{"$nin": []string{SourceCrab, SourceTungea}}},
+			{"visibility": bson.M{"$exists": false}, "source": bson.M{"$nin": []string{SourceCrab, SourceTungea, SourceBowl}}},
 		},
 	}
 	result, err := s.collection.UpdateOne(ctx, filter, bson.M{

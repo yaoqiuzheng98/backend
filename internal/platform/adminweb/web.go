@@ -71,6 +71,8 @@ func funcMap() template.FuncMap {
 				return "螃蟹通告"
 			case "tungea":
 				return "探鲸通告"
+			case "bowl":
+				return "一碗通告"
 			case "text":
 				return "文本导入"
 			case "link":

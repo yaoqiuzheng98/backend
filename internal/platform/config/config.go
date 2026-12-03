@@ -17,6 +17,7 @@ type Config struct {
 	Wechat   WechatConfig   `toml:"wechat"`
 	Crab     CrabConfig     `toml:"crab"`
 	Tungea   TungeaConfig   `toml:"tungea"`
+	Bowl     BowlConfig     `toml:"bowl"`
 	Admin    AdminConfig    `toml:"admin"`
 }
 
@@ -82,6 +83,21 @@ type TungeaConfig struct {
 	TimeoutSeconds    int    `toml:"timeout_seconds"`
 	PageSize          int    `toml:"page_size"`
 	RequestIntervalMS int    `toml:"request_interval_ms"`
+	FetchDetail       bool   `toml:"fetch_detail"`
+	DownloadImages    bool   `toml:"download_images"`
+	Cron              string `toml:"cron"`
+	OwnerOpenID       string `toml:"owner_openid"`
+}
+
+// BowlConfig 是「一碗通告」采集源配置。
+// 列表和详情都不需要鉴权；city_code 为空表示全国，440100 表示广州。
+type BowlConfig struct {
+	Enabled           bool   `toml:"enabled"`
+	BaseURL           string `toml:"base_url"`
+	TimeoutSeconds    int    `toml:"timeout_seconds"`
+	PageSize          int    `toml:"page_size"`
+	RequestIntervalMS int    `toml:"request_interval_ms"`
+	CityCode          string `toml:"city_code"`
 	FetchDetail       bool   `toml:"fetch_detail"`
 	DownloadImages    bool   `toml:"download_images"`
 	Cron              string `toml:"cron"`
@@ -194,6 +210,21 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Tungea.OwnerOpenID == "" {
 		c.Tungea.OwnerOpenID = "admin"
+	}
+	if c.Bowl.BaseURL == "" {
+		c.Bowl.BaseURL = "https://athena-usr.zaihuiyun.com"
+	}
+	if c.Bowl.TimeoutSeconds <= 0 {
+		c.Bowl.TimeoutSeconds = 15
+	}
+	if c.Bowl.PageSize <= 0 {
+		c.Bowl.PageSize = 50
+	}
+	if c.Bowl.RequestIntervalMS <= 0 {
+		c.Bowl.RequestIntervalMS = 500
+	}
+	if c.Bowl.OwnerOpenID == "" {
+		c.Bowl.OwnerOpenID = "admin"
 	}
 	if c.Admin.TTLHours <= 0 {
 		c.Admin.TTLHours = 24

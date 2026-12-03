@@ -74,6 +74,15 @@ func (s *Service) ConfigureTungea(opts TungeaOptions) {
 	}
 }
 
+// ConfigureBowl 更新一碗通告采集参数；与 Collect 共用锁。
+func (s *Service) ConfigureBowl(opts BowlOptions) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if provider, ok := s.providers[BowlProviderName].(*BowlProvider); ok {
+		provider.UpdateOptions(opts)
+	}
+}
+
 func (s *Service) Register(provider Provider) {
 	if provider == nil || strings.TrimSpace(provider.Name()) == "" {
 		return

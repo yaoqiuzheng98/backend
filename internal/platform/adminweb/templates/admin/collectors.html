@@ -110,6 +110,12 @@
             默认不拉详情、不下载图片，可在服务端配置中开启。建议每页 50 条，避免触发 1000 页安全上限。
           </div>
           {{end}}
+          {{if eq .Provider "bowl"}}
+          <div class="alert alert-light border small mt-3 mb-0">
+            一碗通告固定筛选：小红书、INIT/ONGOING；城市由服务端配置 city_code 决定，空表示全国。
+            平台/标签/任务类型字段不参与采集；默认不拉详情、不下载图片。
+          </div>
+          {{end}}
 
           <div class="d-flex justify-content-between align-items-center mt-3">
             <div class="text-muted small collector-last-run" data-last-run="{{.Provider}}">

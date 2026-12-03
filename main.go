@@ -172,6 +172,25 @@ func main() {
 		log.Fatalf("[xhs-pool] %v", err)
 	}
 
+	bowlTask, err := taskStore.Get(ctx, collector.BowlProviderName)
+	if errors.Is(err, collector.ErrTaskNotFound) {
+		bowlTask = &collector.Task{
+			Provider:          collector.BowlProviderName,
+			Name:              "一碗通告",
+			Enabled:           cfg.Bowl.Enabled,
+			Cron:              cfg.Bowl.Cron,
+			OwnerOpenID:       cfg.Bowl.OwnerOpenID,
+			RequestIntervalMS: cfg.Bowl.RequestIntervalMS,
+			PageSize:          cfg.Bowl.PageSize,
+			Platform:          1,
+		}
+		if err := taskStore.Save(ctx, bowlTask); err != nil {
+			log.Fatalf("[xhs-pool] %v", err)
+		}
+	} else if err != nil {
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+
 	collectorService := collector.NewService(announcementService)
 	if strings.TrimSpace(cfg.Crab.Token) != "" {
 		collectorService.Register(collector.NewCrabProvider(collector.CrabOptions{
@@ -193,6 +212,15 @@ func main() {
 		RequestInterval: time.Duration(tungeaTask.RequestIntervalMS) * time.Millisecond,
 		FetchDetail:     cfg.Tungea.FetchDetail,
 		DownloadImages:  cfg.Tungea.DownloadImages,
+	}))
+	collectorService.Register(collector.NewBowlProvider(collector.BowlOptions{
+		BaseURL:         cfg.Bowl.BaseURL,
+		Timeout:         time.Duration(cfg.Bowl.TimeoutSeconds) * time.Second,
+		PageSize:        bowlTask.PageSize,
+		RequestInterval: time.Duration(bowlTask.RequestIntervalMS) * time.Millisecond,
+		CityCode:        cfg.Bowl.CityCode,
+		FetchDetail:     cfg.Bowl.FetchDetail,
+		DownloadImages:  cfg.Bowl.DownloadImages,
 	}))
 
 	scheduler := collector.NewScheduler(taskStore, collectorService)

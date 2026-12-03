@@ -68,6 +68,19 @@ download_images = false        # true 会下载每条通告的封面/需求图
 cron = "0 9 * * *"             # 空表示只手动触发
 owner_openid = "admin"         # 采集结果归属用户
 
+[bowl]
+# 一碗通告：列表和详情都不需要鉴权。
+enabled = false
+base_url = "https://athena-usr.zaihuiyun.com"
+timeout_seconds = 15
+page_size = 50
+request_interval_ms = 500
+city_code = ""                 # 空=全国；440100=广州
+fetch_detail = false
+download_images = false
+cron = "0 9 * * *"
+owner_openid = "admin"
+
 [admin]
 # 后台登录账号；生产建议只配置 password_hash（bcrypt），不要提交明文密码
 username = "admin"

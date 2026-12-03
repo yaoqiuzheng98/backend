@@ -229,6 +229,9 @@ func (h *Handler) saveCollector(c *gin.Context) {
 	if provider == collector.TungeaProviderName {
 		h.collector.ConfigureTungea(h.tungeaOptions(*task))
 	}
+	if provider == collector.BowlProviderName {
+		h.collector.ConfigureBowl(h.bowlOptions(*task))
+	}
 	if err := h.scheduler.Reload(c.Request.Context()); err != nil {
 		adminweb.SetFlash(c, "任务已保存，但重建定时任务失败: "+err.Error())
 		c.Redirect(http.StatusFound, "/admin/collectors")
@@ -604,6 +607,18 @@ func (h *Handler) tungeaOptions(task collector.Task) collector.TungeaOptions {
 		RequestInterval: time.Duration(task.RequestIntervalMS) * time.Millisecond,
 		FetchDetail:     h.cfg.Tungea.FetchDetail,
 		DownloadImages:  h.cfg.Tungea.DownloadImages,
+	}
+}
+
+func (h *Handler) bowlOptions(task collector.Task) collector.BowlOptions {
+	return collector.BowlOptions{
+		BaseURL:         h.cfg.Bowl.BaseURL,
+		Timeout:         time.Duration(h.cfg.Bowl.TimeoutSeconds) * time.Second,
+		PageSize:        task.PageSize,
+		RequestInterval: time.Duration(task.RequestIntervalMS) * time.Millisecond,
+		CityCode:        h.cfg.Bowl.CityCode,
+		FetchDetail:     h.cfg.Bowl.FetchDetail,
+		DownloadImages:  h.cfg.Bowl.DownloadImages,
 	}
 }
 

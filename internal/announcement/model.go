@@ -20,12 +20,13 @@ const (
 	SourceLink   = "link"
 	SourceCrab   = "crab"
 	SourceTungea = "tungea"
+	SourceBowl   = "bowl"
 )
 
 // IsSharedSource 返回该供应商是否属于全局共享的采集源。
 // 新增采集源时在这里登记，旧数据没有 visibility 时才能正确判定可见性。
 func IsSharedSource(source string) bool {
-	return source == SourceCrab || source == SourceTungea
+	return source == SourceCrab || source == SourceTungea || source == SourceBowl
 }
 
 var (
