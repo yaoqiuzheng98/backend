@@ -153,6 +153,25 @@ func main() {
 		log.Fatalf("[xhs-pool] %v", err)
 	}
 
+	tungeaTask, err := taskStore.Get(ctx, collector.TungeaProviderName)
+	if errors.Is(err, collector.ErrTaskNotFound) {
+		tungeaTask = &collector.Task{
+			Provider:          collector.TungeaProviderName,
+			Name:              "探鲸通告",
+			Enabled:           cfg.Tungea.Enabled,
+			Cron:              cfg.Tungea.Cron,
+			OwnerOpenID:       cfg.Tungea.OwnerOpenID,
+			RequestIntervalMS: cfg.Tungea.RequestIntervalMS,
+			PageSize:          cfg.Tungea.PageSize,
+			Platform:          1,
+		}
+		if err := taskStore.Save(ctx, tungeaTask); err != nil {
+			log.Fatalf("[xhs-pool] %v", err)
+		}
+	} else if err != nil {
+		log.Fatalf("[xhs-pool] %v", err)
+	}
+
 	collectorService := collector.NewService(announcementService)
 	if strings.TrimSpace(cfg.Crab.Token) != "" {
 		collectorService.Register(collector.NewCrabProvider(collector.CrabOptions{
@@ -166,6 +185,15 @@ func main() {
 			RequestInterval: time.Duration(collectorTask.RequestIntervalMS) * time.Millisecond,
 		}))
 	}
+	collectorService.Register(collector.NewTungeaProvider(collector.TungeaOptions{
+		BaseURL:         cfg.Tungea.BaseURL,
+		Token:           cfg.Tungea.Token,
+		Timeout:         time.Duration(cfg.Tungea.TimeoutSeconds) * time.Second,
+		PageSize:        tungeaTask.PageSize,
+		RequestInterval: time.Duration(tungeaTask.RequestIntervalMS) * time.Millisecond,
+		FetchDetail:     cfg.Tungea.FetchDetail,
+		DownloadImages:  cfg.Tungea.DownloadImages,
+	}))
 
 	scheduler := collector.NewScheduler(taskStore, collectorService)
 	if err := scheduler.Start(ctx); err != nil {

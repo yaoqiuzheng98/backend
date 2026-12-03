@@ -65,6 +65,15 @@ func (s *Service) ConfigureCrab(opts CrabOptions) {
 	}
 }
 
+// ConfigureTungea 更新探鲸采集参数；与 Collect 共用锁，避免运行中改配置。
+func (s *Service) ConfigureTungea(opts TungeaOptions) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if provider, ok := s.providers[TungeaProviderName].(*TungeaProvider); ok {
+		provider.UpdateOptions(opts)
+	}
+}
+
 func (s *Service) Register(provider Provider) {
 	if provider == nil || strings.TrimSpace(provider.Name()) == "" {
 		return
@@ -211,8 +220,10 @@ func (s *Service) Collect(ctx context.Context, owner string, req Request) (Resul
 				result.Updated++
 			}
 			report()
-			if imageErr := s.announcements.ReplaceCollectedImages(ctx, owner, item.ID, draft.ImageURLs); imageErr != nil {
-				result.addError(fmt.Sprintf("%s images: %v", externalID, imageErr))
+			if !draft.SkipImageSync {
+				if imageErr := s.announcements.ReplaceCollectedImages(ctx, owner, item.ID, draft.ImageURLs); imageErr != nil {
+					result.addError(fmt.Sprintf("%s images: %v", externalID, imageErr))
+				}
 			}
 		}
 

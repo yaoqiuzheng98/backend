@@ -16,10 +16,17 @@ const (
 	VisibilityPublic  = "public"
 	VisibilityPrivate = "private"
 
-	SourceText = "text"
-	SourceLink = "link"
-	SourceCrab = "crab"
+	SourceText   = "text"
+	SourceLink   = "link"
+	SourceCrab   = "crab"
+	SourceTungea = "tungea"
 )
+
+// IsSharedSource 返回该供应商是否属于全局共享的采集源。
+// 新增采集源时在这里登记，旧数据没有 visibility 时才能正确判定可见性。
+func IsSharedSource(source string) bool {
+	return source == SourceCrab || source == SourceTungea
+}
 
 var (
 	ErrContentRequired       = errors.New("announcement content is required")
@@ -99,7 +106,7 @@ func (a *Announcement) VisibilityOrDefault() string {
 	if a.Visibility == VisibilityPublic || a.Visibility == VisibilityPrivate {
 		return a.Visibility
 	}
-	if a.Source == SourceCrab {
+	if IsSharedSource(a.Source) {
 		return VisibilityPublic
 	}
 	return VisibilityPrivate

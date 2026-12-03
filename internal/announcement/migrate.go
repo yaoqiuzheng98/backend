@@ -49,7 +49,7 @@ func MigrateLegacyRegistrations(ctx context.Context, database *mongo.Database) e
 	for _, doc := range docs {
 		visibility := doc.Visibility
 		if visibility != VisibilityPublic && visibility != VisibilityPrivate {
-			if doc.Source == SourceCrab {
+			if IsSharedSource(doc.Source) {
 				visibility = VisibilityPublic
 			} else {
 				visibility = VisibilityPrivate

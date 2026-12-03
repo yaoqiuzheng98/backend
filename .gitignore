@@ -7,3 +7,6 @@ bin/
 *.log
 .DS_Store
 .idea/
+
+# 本地截图/采集联调配置
+config.screenshot.toml

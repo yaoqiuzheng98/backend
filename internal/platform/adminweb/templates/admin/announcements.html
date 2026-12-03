@@ -18,6 +18,7 @@
         <select class="form-select form-select-sm" name="source">
           <option value="">全部</option>
           <option value="crab" {{if eq .Data.Filter.Source "crab"}}selected{{end}}>螃蟹通告</option>
+          <option value="tungea" {{if eq .Data.Filter.Source "tungea"}}selected{{end}}>探鲸通告</option>
           <option value="text" {{if eq .Data.Filter.Source "text"}}selected{{end}}>文本导入</option>
           <option value="link" {{if eq .Data.Filter.Source "link"}}selected{{end}}>链接导入</option>
         </select>

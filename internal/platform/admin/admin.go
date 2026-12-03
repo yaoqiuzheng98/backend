@@ -172,9 +172,10 @@ func (h *Handler) collectorsPage(c *gin.Context) {
 	h.render(c, "admin/collectors", adminweb.Page{
 		Title: "采集任务",
 		Data: gin.H{
-			"Tasks":           tasks,
-			"TokenConfigured": strings.TrimSpace(h.cfg.Crab.Token) != "",
-			"Running":         h.scheduler.RunningProviders(),
+			"Tasks":                 tasks,
+			"TokenConfigured":       strings.TrimSpace(h.cfg.Crab.Token) != "",
+			"TungeaTokenConfigured": strings.TrimSpace(h.cfg.Tungea.Token) != "",
+			"Running":               h.scheduler.RunningProviders(),
 		},
 	})
 }
@@ -211,7 +212,7 @@ func (h *Handler) saveCollector(c *gin.Context) {
 	if task.OwnerOpenID == "" {
 		task.OwnerOpenID = "admin"
 	}
-	task.RequestIntervalMS = parseInt(c.PostForm("request_interval_ms"), 200)
+	task.RequestIntervalMS = parseInt(c.PostForm("request_interval_ms"), 500)
 	task.PageSize = parseInt(c.PostForm("page_size"), 20)
 	task.Platform = parseInt(c.PostForm("platform"), 1)
 	task.Tag = strings.TrimSpace(c.PostForm("tag"))
@@ -224,6 +225,9 @@ func (h *Handler) saveCollector(c *gin.Context) {
 	}
 	if provider == collector.CrabProviderName {
 		h.collector.ConfigureCrab(h.crabOptions(*task))
+	}
+	if provider == collector.TungeaProviderName {
+		h.collector.ConfigureTungea(h.tungeaOptions(*task))
 	}
 	if err := h.scheduler.Reload(c.Request.Context()); err != nil {
 		adminweb.SetFlash(c, "任务已保存，但重建定时任务失败: "+err.Error())
@@ -588,6 +592,18 @@ func (h *Handler) crabOptions(task collector.Task) collector.CrabOptions {
 		Platform:        task.Platform,
 		Tag:             task.Tag,
 		RequestInterval: time.Duration(task.RequestIntervalMS) * time.Millisecond,
+	}
+}
+
+func (h *Handler) tungeaOptions(task collector.Task) collector.TungeaOptions {
+	return collector.TungeaOptions{
+		BaseURL:         h.cfg.Tungea.BaseURL,
+		Token:           h.cfg.Tungea.Token,
+		Timeout:         time.Duration(h.cfg.Tungea.TimeoutSeconds) * time.Second,
+		PageSize:        task.PageSize,
+		RequestInterval: time.Duration(task.RequestIntervalMS) * time.Millisecond,
+		FetchDetail:     h.cfg.Tungea.FetchDetail,
+		DownloadImages:  h.cfg.Tungea.DownloadImages,
 	}
 }
 

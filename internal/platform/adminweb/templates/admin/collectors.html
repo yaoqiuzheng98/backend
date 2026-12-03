@@ -8,12 +8,18 @@
     {{template "partial/flash" .}}
     <div class="d-flex justify-content-between align-items-center mb-1">
       <h4 class="m-0">采集任务</h4>
-      <span class="badge {{if .Data.TokenConfigured}}text-bg-success{{else}}text-bg-danger{{end}}">
-        Token {{if .Data.TokenConfigured}}已配置{{else}}未配置{{end}}
-      </span>
+      <div class="d-flex gap-2">
+        <span class="badge {{if .Data.TokenConfigured}}text-bg-success{{else}}text-bg-danger{{end}}">
+          螃蟹 Token {{if .Data.TokenConfigured}}已配置{{else}}未配置{{end}}
+        </span>
+        <span class="badge {{if .Data.TungeaTokenConfigured}}text-bg-success{{else}}text-bg-warning{{end}}">
+          探鲸详情 Token {{if .Data.TungeaTokenConfigured}}已配置{{else}}未配置{{end}}
+        </span>
+      </div>
     </div>
     <p class="text-muted small mb-3">
       当前每个供应商一个任务。列表、详情、列表与详情之间共用同一个请求间隔；任务由 crontab 触发，也可以手动触发。
+      探鲸列表不需要 Token，详情 Token 只在开启详情采集时使用。
     </p>
 
     {{if not .Data.Tasks}}
@@ -97,6 +103,13 @@
               </div>
             </div>
           </div>
+
+          {{if eq .Provider "tungea"}}
+          <div class="alert alert-light border small mt-3 mb-0">
+            探鲸列表固定筛选：小红书、REAL、首页展示、非低质；平台/标签/任务类型字段不参与采集。
+            默认不拉详情、不下载图片，可在服务端配置中开启。建议每页 50 条，避免触发 1000 页安全上限。
+          </div>
+          {{end}}
 
           <div class="d-flex justify-content-between align-items-center mt-3">
             <div class="text-muted small collector-last-run" data-last-run="{{.Provider}}">

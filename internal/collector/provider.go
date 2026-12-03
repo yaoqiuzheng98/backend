@@ -39,6 +39,10 @@ type Draft struct {
 
 	// NeedsDetail 表示列表接口只返回摘要，服务层在首次入库前应调用 DetailProvider 补详情。
 	NeedsDetail bool
+
+	// SkipImageSync 表示本次不下载/替换图片（供应商图片量太大或未开启图片采集）。
+	// 为 true 时服务层跳过 ReplaceCollectedImages，避免把已有图片清空。
+	SkipImageSync bool
 }
 
 type PageRequest struct {

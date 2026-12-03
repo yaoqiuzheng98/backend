@@ -47,12 +47,26 @@ task_types = [1, 2, 3]
 # platform 1=小红书；tag 为空表示不筛选标签
 platform = 1
 tag = "探店"
-request_interval_ms = 200
+request_interval_ms = 500
 # 5 段 crontab：分 时 日 月 周；空字符串表示只手动触发
 cron = "0 9 * * *"
 # 采集结果归属的用户 openid；后台列表不受此限制
 owner_openid = "admin"
 
+
+[tungea]
+# 探鲸通告：列表接口不需要鉴权，详情接口需要 Bearer Token。
+# 首次全量约 1.8 万条，默认不拉详情、不下载图片，先保证列表能跑完。
+enabled = false
+base_url = "https://api-portal.tungea.com"
+token = ""                     # 或环境变量 TUNGEA_TOKEN；只给详情接口用
+timeout_seconds = 15
+page_size = 50                 # 上游支持 100，采集层统一上限 50
+request_interval_ms = 500
+fetch_detail = false           # true 会逐条请求详情，1.8 万条会很慢
+download_images = false        # true 会下载每条通告的封面/需求图
+cron = "0 9 * * *"             # 空表示只手动触发
+owner_openid = "admin"         # 采集结果归属用户
 
 [admin]
 # 后台登录账号；生产建议只配置 password_hash（bcrypt），不要提交明文密码

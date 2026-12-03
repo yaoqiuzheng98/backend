@@ -16,6 +16,7 @@ type Config struct {
 	DeepSeek DeepSeekConfig `toml:"deepseek"`
 	Wechat   WechatConfig   `toml:"wechat"`
 	Crab     CrabConfig     `toml:"crab"`
+	Tungea   TungeaConfig   `toml:"tungea"`
 	Admin    AdminConfig    `toml:"admin"`
 }
 
@@ -68,6 +69,21 @@ type CrabConfig struct {
 	Platform          int    `toml:"platform"`
 	Tag               string `toml:"tag"`
 	RequestIntervalMS int    `toml:"request_interval_ms"`
+	Cron              string `toml:"cron"`
+	OwnerOpenID       string `toml:"owner_openid"`
+}
+
+// TungeaConfig 是「探鲸」采集源配置。
+// 列表接口不需要鉴权；详情接口用 Bearer Token，Token 只放配置或环境变量。
+type TungeaConfig struct {
+	Enabled           bool   `toml:"enabled"`
+	BaseURL           string `toml:"base_url"`
+	Token             string `toml:"token"`
+	TimeoutSeconds    int    `toml:"timeout_seconds"`
+	PageSize          int    `toml:"page_size"`
+	RequestIntervalMS int    `toml:"request_interval_ms"`
+	FetchDetail       bool   `toml:"fetch_detail"`
+	DownloadImages    bool   `toml:"download_images"`
 	Cron              string `toml:"cron"`
 	OwnerOpenID       string `toml:"owner_openid"`
 }
@@ -156,10 +172,28 @@ func (c *Config) applyDefaults() {
 		c.Crab.TaskTypes = []int{1, 2, 3}
 	}
 	if c.Crab.RequestIntervalMS <= 0 {
-		c.Crab.RequestIntervalMS = 200
+		c.Crab.RequestIntervalMS = 500
 	}
 	if c.Crab.OwnerOpenID == "" {
 		c.Crab.OwnerOpenID = "admin"
+	}
+	if c.Tungea.Token == "" {
+		c.Tungea.Token = os.Getenv("TUNGEA_TOKEN")
+	}
+	if c.Tungea.BaseURL == "" {
+		c.Tungea.BaseURL = "https://api-portal.tungea.com"
+	}
+	if c.Tungea.TimeoutSeconds <= 0 {
+		c.Tungea.TimeoutSeconds = 15
+	}
+	if c.Tungea.PageSize <= 0 {
+		c.Tungea.PageSize = 50
+	}
+	if c.Tungea.RequestIntervalMS <= 0 {
+		c.Tungea.RequestIntervalMS = 500
+	}
+	if c.Tungea.OwnerOpenID == "" {
+		c.Tungea.OwnerOpenID = "admin"
 	}
 	if c.Admin.TTLHours <= 0 {
 		c.Admin.TTLHours = 24
