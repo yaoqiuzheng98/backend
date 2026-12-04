@@ -185,6 +185,9 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 	if strings.TrimSpace(item.Category) == "" {
 		item.Category = inferCategory(item.Title + "\n" + rawContent + "\n" + strings.Join(item.Tags, " "))
 	}
+	if strings.TrimSpace(item.ContentFormat) == "" {
+		item.ContentFormat = inferContentFormat(item.Title + "\n" + rawContent)
+	}
 	s.normalizeAnnouncement(ctx, item)
 
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -298,6 +301,9 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 
 	if strings.TrimSpace(item.Category) == "" {
 		item.Category = inferCategory(item.Title + "\n" + content + "\n" + strings.Join(item.Tags, " "))
+	}
+	if strings.TrimSpace(item.ContentFormat) == "" {
+		item.ContentFormat = inferContentFormat(item.Title + "\n" + content)
 	}
 	s.normalizeAnnouncement(ctx, item)
 
@@ -732,7 +738,13 @@ func (s *Service) Renormalize(ctx context.Context) (int, error) {
 			if value, ok := fields["category"].(string); ok {
 				category = value
 			}
-			if strings.TrimSpace(category) == "" {
+			contentFormat := items[i].ContentFormat
+			if value, ok := fields["content_format"].(string); ok {
+				contentFormat = value
+			}
+			needCategory := strings.TrimSpace(category) == ""
+			needFormat := strings.TrimSpace(contentFormat) == ""
+			if needCategory || needFormat {
 				text := strings.Join([]string{
 					items[i].Title,
 					items[i].ContentPreview,
@@ -740,8 +752,15 @@ func (s *Service) Renormalize(ctx context.Context) (int, error) {
 					strings.Join(items[i].Tags, " "),
 					rawText,
 				}, "\n")
-				if inferred := inferCategory(text); inferred != "" {
-					fields["category"] = inferred
+				if needCategory {
+					if inferred := inferCategory(text); inferred != "" {
+						fields["category"] = inferred
+					}
+				}
+				if needFormat {
+					if inferred := inferContentFormat(text); inferred != "" {
+						fields["content_format"] = inferred
+					}
 				}
 			}
 			if len(fields) == 0 {
