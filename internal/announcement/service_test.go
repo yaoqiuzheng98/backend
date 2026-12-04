@@ -712,6 +712,47 @@ func TestRenormalizeInfersEmptyCategory(t *testing.T) {
 	}
 }
 
+func TestRenormalizeBuildsSharedSummary(t *testing.T) {
+	publicID := bson.NewObjectID()
+	privateID := bson.NewObjectID()
+	store := &fakeStore{all: []Announcement{
+		{
+			ID:         publicID,
+			Visibility: VisibilityPublic,
+			Brand:      "品牌A",
+			Category:   "美食",
+			City:       "上海",
+			FansMin:    1000,
+			Budget:     "100 元",
+		},
+		{
+			ID:         privateID,
+			Visibility: VisibilityPrivate,
+			Summary:    "原文摘要",
+		},
+	}}
+	service := newTestService(store, nil, nil)
+	service.SetNormalizer(fakeNormalizer{})
+
+	count, err := service.Renormalize(context.Background())
+	if err != nil {
+		t.Fatalf("Renormalize: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("count = %d, want 1", count)
+	}
+	fields := store.normalized[publicID]
+	summary, _ := fields["summary"].(string)
+	if !strings.Contains(summary, "品牌：品牌A") || !strings.Contains(summary, "赛道：美食") {
+		t.Fatalf("shared summary = %q", summary)
+	}
+	if privateFields, ok := store.normalized[privateID]; ok {
+		if _, hasSummary := privateFields["summary"]; hasSummary {
+			t.Fatalf("private summary should not change: %v", privateFields)
+		}
+	}
+}
+
 func TestRenormalizeUsesRawFields(t *testing.T) {
 	id := bson.NewObjectID()
 	store := &fakeStore{all: []Announcement{{

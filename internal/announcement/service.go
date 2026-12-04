@@ -306,6 +306,11 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 		item.ContentFormat = inferContentFormat(item.Title + "\n" + content)
 	}
 	s.normalizeAnnouncement(ctx, item)
+	if item.Visibility == VisibilityPublic {
+		if summary := buildSummaryTemplate(item); summary != "" {
+			item.Summary = summary
+		}
+	}
 
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -761,6 +766,18 @@ func (s *Service) Renormalize(ctx context.Context) (int, error) {
 					if inferred := inferContentFormat(text); inferred != "" {
 						fields["content_format"] = inferred
 					}
+				}
+			}
+			if items[i].VisibilityOrDefault() == VisibilityPublic {
+				summaryItem := items[i]
+				applySummaryField(fields, "brand", &summaryItem.Brand)
+				applySummaryField(fields, "category", &summaryItem.Category)
+				applySummaryField(fields, "audience", &summaryItem.Audience)
+				applySummaryField(fields, "city", &summaryItem.City)
+				applySummaryField(fields, "city_tier", &summaryItem.CityTier)
+				applySummaryField(fields, "content_format", &summaryItem.ContentFormat)
+				if summary := buildSummaryTemplate(&summaryItem); summary != "" && summary != items[i].Summary {
+					fields["summary"] = summary
 				}
 			}
 			if len(fields) == 0 {
