@@ -60,6 +60,7 @@ owner_openid = "admin"
 enabled = false
 base_url = "https://api-portal.tungea.com"
 token = ""                     # 或环境变量 TUNGEA_TOKEN；只给详情接口用
+apply_key = ""                 # 或环境变量 TUNGEA_APPLY_KEY；解密聚合通告报名跳转
 timeout_seconds = 15
 page_size = 50                 # 上游支持 100，采集层统一上限 50
 request_interval_ms = 500

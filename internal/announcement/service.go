@@ -411,6 +411,21 @@ func (s *Service) Get(ctx context.Context, owner, id string) (PublicAnnouncement
 }
 
 // GetRaw 返回通告最近的原始数据快照，供后台详情展示。
+// SourceTarget 返回通告来源和外部 ID，供报名跳转使用。
+func (s *Service) SourceTarget(ctx context.Context, owner, id string) (string, string, error) {
+	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(id))
+	if err != nil {
+		return "", "", ErrNotFound
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	item, err := s.store.Get(queryCtx, owner, objectID)
+	if err != nil {
+		return "", "", err
+	}
+	return item.Source, item.ExternalID, nil
+}
+
 func (s *Service) GetRaw(ctx context.Context, id string) (*AnnouncementRaw, error) {
 	objectID, err := bson.ObjectIDFromHex(strings.TrimSpace(id))
 	if err != nil {

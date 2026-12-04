@@ -14,6 +14,7 @@ import (
 
 	"xhs-pool/internal/account"
 	"xhs-pool/internal/announcement"
+	"xhs-pool/internal/appasset"
 	"xhs-pool/internal/auth"
 	"xhs-pool/internal/collector"
 	"xhs-pool/internal/platform/admin"
@@ -24,6 +25,7 @@ import (
 	"xhs-pool/internal/platform/deepseek"
 	"xhs-pool/internal/platform/httpserver"
 	"xhs-pool/internal/platform/redbook"
+	"xhs-pool/internal/platform/tungea"
 	"xhs-pool/internal/schedule"
 	"xhs-pool/internal/taxonomy"
 )
@@ -126,6 +128,8 @@ func main() {
 	announcementService.SetImageStore(announcement.NewMongoImageStore(store.Database))
 	announcementService.SetRawStore(rawStore)
 	announcementService.SetNormalizer(taxonomyService)
+	appAssetStore := appasset.NewStore(store.Database)
+	tungeaLinkClient := tungea.NewClient(cfg.Tungea.BaseURL, time.Duration(cfg.Tungea.TimeoutSeconds)*time.Second, cfg.Tungea.ApplyKey)
 	scheduleService := schedule.NewService(announcementService, accountService)
 
 	taskStore := collector.NewTaskStore(store.Database)
@@ -236,7 +240,7 @@ func main() {
 	adminSessions := adminauth.New(cfg.Admin)
 	adminHandler := admin.New(cfg, adminSessions, taskStore, scheduler, collectorService, announcementService, accountService, taxonomyService, adminTpl)
 
-	handler := httpserver.New(cfg, store, authService, accountService, accountSync, announcementService, scheduleService, collectorService, taxonomyService)
+	handler := httpserver.New(cfg, store, authService, accountService, accountSync, announcementService, scheduleService, collectorService, taxonomyService, tungeaLinkClient, appAssetStore)
 	handler.SetHTMLTemplate(adminTpl)
 	adminHandler.Register(handler.Group("/admin"))
 	if staticFS, staticErr := adminweb.StaticFS(); staticErr == nil {

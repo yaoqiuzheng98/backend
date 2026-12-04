@@ -80,6 +80,7 @@ type TungeaConfig struct {
 	Enabled           bool   `toml:"enabled"`
 	BaseURL           string `toml:"base_url"`
 	Token             string `toml:"token"`
+	ApplyKey          string `toml:"apply_key"`
 	TimeoutSeconds    int    `toml:"timeout_seconds"`
 	PageSize          int    `toml:"page_size"`
 	RequestIntervalMS int    `toml:"request_interval_ms"`
@@ -195,6 +196,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Tungea.Token == "" {
 		c.Tungea.Token = os.Getenv("TUNGEA_TOKEN")
+	}
+	if c.Tungea.ApplyKey == "" {
+		c.Tungea.ApplyKey = os.Getenv("TUNGEA_APPLY_KEY")
 	}
 	if c.Tungea.BaseURL == "" {
 		c.Tungea.BaseURL = "https://api-portal.tungea.com"

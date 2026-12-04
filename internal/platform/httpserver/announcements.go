@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log"
@@ -139,6 +140,38 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 		return
 	}
 	ok(c, result)
+}
+
+func (s *Server) getAnnouncementApplyLink(c *gin.Context) {
+	owner := currentOpenID(c)
+	source, externalID, err := s.announcements.SourceTarget(c.Request.Context(), owner, c.Param("id"))
+	if err != nil {
+		if errors.Is(err, announcement.ErrNotFound) {
+			fail(c, http.StatusNotFound, "通告不存在")
+			return
+		}
+		log.Printf("[xhs-pool] get announcement source %s: %v", c.Param("id"), err)
+		fail(c, http.StatusInternalServerError, "加载通告失败")
+		return
+	}
+	if source != announcement.SourceTungea || strings.TrimSpace(externalID) == "" || s.tungeaLink == nil {
+		ok(c, gin.H{"available": false})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 12*time.Second)
+	defer cancel()
+	link, err := s.tungeaLink.LinkDetail(ctx, externalID)
+	if err != nil {
+		log.Printf("[xhs-pool] tungea link detail %s: %v", externalID, err)
+		ok(c, gin.H{"available": false})
+		return
+	}
+	ok(c, gin.H{
+		"available":  link.Available,
+		"appid":      link.AppID,
+		"path":       link.Path,
+		"short_link": link.ShortLink,
+	})
 }
 
 func (s *Server) getAnnouncement(c *gin.Context) {

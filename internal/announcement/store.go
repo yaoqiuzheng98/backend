@@ -139,12 +139,16 @@ func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([
 	}
 	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
 		pattern := bson.M{"$regex": regexp.QuoteMeta(keyword), "$options": "i"}
-		appendAnd(filter, bson.M{"$or": []bson.M{
+		or := []bson.M{
 			{"title": pattern},
 			{"content_preview": pattern},
 			{"summary": pattern},
 			{"brand": pattern},
-		}})
+		}
+		if objectID, err := bson.ObjectIDFromHex(keyword); err == nil {
+			or = append(or, bson.M{"_id": objectID})
+		}
+		appendAnd(filter, bson.M{"$or": or})
 	}
 	if query.Matchable {
 		// 没有活跃账号时直接返回空，避免把整个通告集合查一遍。
