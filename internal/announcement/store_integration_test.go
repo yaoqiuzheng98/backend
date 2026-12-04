@@ -170,16 +170,19 @@ func TestMongoListVisibility(t *testing.T) {
 		{
 			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
 			"visibility": VisibilityPublic, "external_id": "public-1", "title": "公开通告",
-			"content_format": "图文", "city": "上海/杭州", "created_at": now, "updated_at": now,
+			"content_format": "图文", "city": "上海/杭州", "category": "美食/探店",
+			"created_at": now, "updated_at": now,
 		},
 		{
 			"_id": bson.NewObjectID(), "owner_openid": "admin", "source": SourceCrab,
 			"external_id": "legacy-crab", "title": "旧采集通告",
-			"content_format": "视频", "city": "北京", "created_at": now, "updated_at": now,
+			"content_format": "视频", "city": "北京", "category": "美食",
+			"created_at": now, "updated_at": now,
 		},
 		{
 			"_id": bson.NewObjectID(), "owner_openid": "user-a", "source": SourceText,
-			"visibility": VisibilityPrivate, "title": "我的导入", "created_at": now, "updated_at": now,
+			"visibility": VisibilityPrivate, "title": "我的导入", "category": "穿搭",
+			"created_at": now, "updated_at": now,
 		},
 		{
 			"_id": bson.NewObjectID(), "owner_openid": "user-a", "source": SourceText,
@@ -238,6 +241,30 @@ func TestMongoListVisibility(t *testing.T) {
 	}
 	if regionTotal != 1 || len(regionRows) != 1 || regionRows[0].Title != "公开通告" {
 		t.Fatalf("region total/items = %d/%v", regionTotal, regionRows)
+	}
+	categoryRows, categoryTotal, err := store.List(ctx, "user-a", ListQuery{
+		Visibility: VisibilityPublic,
+		Category:   "美食",
+		Page:       1,
+		PageSize:   20,
+	})
+	if err != nil {
+		t.Fatalf("list category: %v", err)
+	}
+	if categoryTotal != 2 || len(categoryRows) != 2 {
+		t.Fatalf("category total/items = %d/%v", categoryTotal, categoryRows)
+	}
+	tagRows, tagTotal, err := store.List(ctx, "user-a", ListQuery{
+		Visibility: VisibilityPublic,
+		Category:   "探店",
+		Page:       1,
+		PageSize:   20,
+	})
+	if err != nil {
+		t.Fatalf("list category tag: %v", err)
+	}
+	if tagTotal != 1 || len(tagRows) != 1 || tagRows[0].Title != "公开通告" {
+		t.Fatalf("category tag total/items = %d/%v", tagTotal, tagRows)
 	}
 }
 

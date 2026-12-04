@@ -86,6 +86,10 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 	if strings.EqualFold(contentFormat, "all") || contentFormat == "全部" {
 		contentFormat = ""
 	}
+	category := strings.TrimSpace(c.Query("category"))
+	if strings.EqualFold(category, "all") || category == "全部" {
+		category = ""
+	}
 	region := strings.TrimSpace(c.Query("region"))
 	if strings.EqualFold(region, "all") || region == "全部" || region == "全国" {
 		region = ""
@@ -120,6 +124,7 @@ func (s *Server) listAnnouncements(c *gin.Context) {
 		Status:         status,
 		Visibility:     visibility,
 		ContentFormat:  contentFormat,
+		Category:       category,
 		Region:         region,
 		Sort:           sortBy,
 		Matchable:      matchable,

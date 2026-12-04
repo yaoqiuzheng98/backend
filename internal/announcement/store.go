@@ -121,6 +121,10 @@ func (s *MongoStore) List(ctx context.Context, owner string, query ListQuery) ([
 	if format := strings.TrimSpace(query.ContentFormat); format != "" && format != "all" {
 		filter["content_format"] = format
 	}
+	if category := strings.TrimSpace(query.Category); category != "" && category != "all" && category != "全部" {
+		// category 可能是「美食/探店」这类多值字符串，按分隔符匹配单个分类。
+		appendAnd(filter, bson.M{"category": bson.M{"$regex": matchValuePattern(category), "$options": "i"}})
+	}
 	if region := strings.TrimSpace(query.Region); region != "" && region != "all" && region != "全部" && region != "全国" {
 		appendAnd(filter, bson.M{"city": bson.M{"$regex": matchValuePattern(region), "$options": "i"}})
 	}

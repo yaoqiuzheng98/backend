@@ -684,6 +684,34 @@ func TestGet(t *testing.T) {
 	}
 }
 
+func TestRenormalizeInfersEmptyCategory(t *testing.T) {
+	id := bson.NewObjectID()
+	store := &fakeStore{all: []Announcement{{
+		ID:    id,
+		Title: "周末探店这家火锅店",
+	}}}
+	rawStore := &fakeRawStore{items: map[bson.ObjectID]*AnnouncementRaw{
+		id: {
+			AnnouncementID: id,
+			RawContent:     "餐厅环境不错，适合朋友聚餐",
+		},
+	}}
+	service := newTestService(store, nil, nil)
+	service.SetNormalizer(fakeNormalizer{})
+	service.SetRawStore(rawStore)
+
+	count, err := service.Renormalize(context.Background())
+	if err != nil {
+		t.Fatalf("Renormalize: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("count = %d, want 1", count)
+	}
+	if fields := store.normalized[id]; fields["category"] != "探店/美食" {
+		t.Fatalf("category = %v", fields["category"])
+	}
+}
+
 func TestRenormalizeUsesRawFields(t *testing.T) {
 	id := bson.NewObjectID()
 	store := &fakeStore{all: []Announcement{{

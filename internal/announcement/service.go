@@ -182,6 +182,9 @@ func (s *Service) Import(ctx context.Context, owner string, input ImportInput) (
 		UpdatedAt:        now,
 	}
 
+	if strings.TrimSpace(item.Category) == "" {
+		item.Category = inferCategory(item.Title + "\n" + rawContent + "\n" + strings.Join(item.Tags, " "))
+	}
 	s.normalizeAnnouncement(ctx, item)
 
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -293,6 +296,9 @@ func (s *Service) UpsertCollected(ctx context.Context, owner string, input Colle
 		UpdatedAt:        now,
 	}
 
+	if strings.TrimSpace(item.Category) == "" {
+		item.Category = inferCategory(item.Title + "\n" + content + "\n" + strings.Join(item.Tags, " "))
+	}
 	s.normalizeAnnouncement(ctx, item)
 
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -710,12 +716,32 @@ func (s *Service) Renormalize(ctx context.Context) (int, error) {
 		}
 		for i := range items {
 			fields := s.normalizedFields(ctx, &items[i])
+			rawText := ""
 			if s.rawStore != nil {
 				raw, err := s.rawStore.Get(ctx, items[i].ID)
-				if err == nil && !raw.RawFields.IsZero() {
-					fields = s.normalizedFieldsFromRaw(ctx, &items[i], raw.RawFields)
-				} else if err != nil && !errors.Is(err, ErrRawNotFound) {
+				if err == nil {
+					rawText = raw.RawContent
+					if !raw.RawFields.IsZero() {
+						fields = s.normalizedFieldsFromRaw(ctx, &items[i], raw.RawFields)
+					}
+				} else if !errors.Is(err, ErrRawNotFound) {
 					log.Printf("[announcement] load raw for renormalize %s: %v", items[i].ID.Hex(), err)
+				}
+			}
+			category := items[i].Category
+			if value, ok := fields["category"].(string); ok {
+				category = value
+			}
+			if strings.TrimSpace(category) == "" {
+				text := strings.Join([]string{
+					items[i].Title,
+					items[i].ContentPreview,
+					items[i].Summary,
+					strings.Join(items[i].Tags, " "),
+					rawText,
+				}, "\n")
+				if inferred := inferCategory(text); inferred != "" {
+					fields["category"] = inferred
 				}
 			}
 			if len(fields) == 0 {

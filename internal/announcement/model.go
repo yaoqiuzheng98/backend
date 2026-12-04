@@ -245,6 +245,7 @@ type ListQuery struct {
 	Status         string
 	Visibility     string
 	ContentFormat  string
+	Category       string
 	Region         string
 	Sort           string
 	Matchable      bool
